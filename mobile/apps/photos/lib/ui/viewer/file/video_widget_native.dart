@@ -89,6 +89,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   bool _isRoutePopping = false;
   bool _startDuringOpen = false;
   bool _isReadyPending = false;
+  bool _isPlayerBuildLogged = false;
   final _isSeeking = ValueNotifier(false);
   late final VideoSeekController _seekController;
   final _debouncer = Debouncer(const Duration(milliseconds: 2000));
@@ -173,6 +174,10 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     if (_isRouteChecked) return;
     _isRouteChecked = true;
     final animation = ModalRoute.of(context)?.animation;
+    _logger.info(
+      "Route check: status ${animation?.status}, value ${animation?.value}, "
+      "isActive ${widget.isActive}",
+    );
     if (animation == null) return;
     _routeAnimation = animation;
     if (animation.status == AnimationStatus.forward) {
@@ -390,6 +395,13 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
                     !(_isCompletelyVisible || _startDuringOpen)) {
                   return const SizedBox.shrink();
                 }
+                if (!_isPlayerBuildLogged) {
+                  _isPlayerBuildLogged = true;
+                  _logger.info(
+                    "Player view built ${_openStopwatch.elapsedMilliseconds}ms "
+                    "after initState, during open: $_startDuringOpen",
+                  );
+                }
                 return Opacity(
                   opacity: isPlaybackReady && !_isRoutePopping ? 1 : 0,
                   child: Stack(
@@ -547,7 +559,8 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   ) async {
     try {
       _logger.info(
-        "Initializing native video player controller for file gen id: ${widget.file.generatedID}",
+        "Initializing native video player controller for file gen id: ${widget.file.generatedID}, "
+        "${_openStopwatch.elapsedMilliseconds}ms after initState",
       );
       _controller = controller;
 
