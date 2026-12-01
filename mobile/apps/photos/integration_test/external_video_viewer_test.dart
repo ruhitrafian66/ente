@@ -11,7 +11,6 @@ import "package:native_video_player/native_video_player.dart";
 import "package:path_provider/path_provider.dart";
 import "package:photo_manager/photo_manager.dart";
 import "package:photos/ui/viewer/file/external_video_viewer.dart";
-import "package:photos/ui/viewer/file/native_video_player_controls/play_pause_button.dart";
 import "package:photos/ui/viewer/file/video_control/gallery_video_controls.dart";
 import "package:photos/ui/viewer/file/video_control/mute_button.dart";
 import "package:photos/ui/viewer/file/viewer_app_bar.dart";
@@ -41,7 +40,7 @@ void main() {
     expect(videoSize.width / videoSize.height, closeTo(0.5, 0.01));
 
     await _showControls(tester);
-    await tester.tap(find.byType(PlayPauseButton));
+    await tester.tap(find.byKey(kVideoPlayPauseKey));
     await _pumpUntil(
       tester,
       () => controller.playbackStatus == PlaybackStatus.paused,
@@ -82,7 +81,7 @@ void main() {
       tester,
       () => controller.playbackPosition >= const Duration(seconds: 3),
     );
-    await tester.tap(find.byType(PlayPauseButton));
+    await tester.tap(find.byKey(kVideoPlayPauseKey));
     await _pumpUntil(
       tester,
       () =>
@@ -156,7 +155,7 @@ void main() {
     final state = await _openVideo(tester, videoFile.path);
     final controller = state.controller!;
     await _showControls(tester);
-    await tester.tap(find.byType(PlayPauseButton));
+    await tester.tap(find.byKey(kVideoPlayPauseKey));
     await _pumpUntil(
       tester,
       () => controller.playbackStatus == PlaybackStatus.paused,
@@ -186,7 +185,7 @@ void main() {
     await tester.pumpAndSettle();
     await _pumpUntil(tester, () => controller.playbackSpeed == 1.5);
     expect(controller.playbackStatus, PlaybackStatus.paused);
-    await tester.tap(find.byType(PlayPauseButton));
+    await tester.tap(find.byKey(kVideoPlayPauseKey));
     await _pumpUntil(
       tester,
       () => controller.playbackStatus == PlaybackStatus.playing,
@@ -230,7 +229,7 @@ void main() {
     await _pumpUntil(tester, () => !_appBar(tester).visible);
     final controlsOpacity = tester.widget<AnimatedOpacity>(
       find.ancestor(
-        of: find.byType(PlayPauseButton),
+        of: find.byKey(kVideoPlayPauseKey),
         matching: find.byType(AnimatedOpacity),
       ),
     );

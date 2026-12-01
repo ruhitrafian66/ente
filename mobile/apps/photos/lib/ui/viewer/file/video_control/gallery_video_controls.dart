@@ -223,6 +223,7 @@ String formatVideoClock(int totalSeconds) {
 }
 
 const _kVideoControlSurface = Color(0xE6262626);
+const kVideoPlayPauseKey = ValueKey("video_play_pause_pill");
 const kVideoPillRowHeight = 40.0;
 const kVideoPillRowGap = 4.0;
 
@@ -255,6 +256,7 @@ class VideoPillControls extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final pill = GestureDetector(
+      key: kVideoPlayPauseKey,
       behavior: HitTestBehavior.opaque,
       onTap: onPlayPause,
       child: DecoratedBox(
