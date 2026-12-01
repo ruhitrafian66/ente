@@ -55,6 +55,37 @@ Future<File?> getFile(
   }
 }
 
+/// Offline fork: the origin file of a device video, for the player.
+///
+/// [getFile] makes three calls to the photo_manager plugin (asset, exists,
+/// file). All plugin calls share one pool of 8 threads with the thumbnail
+/// decodes, so each call can wait for a long time while thumbnails load.
+/// This function makes two calls and checks the file in Dart.
+Future<File?> getOriginVideoFile(EnteFile file) async {
+  if (file.isRemoteOnlyFile || file.isDeviceTrash) {
+    return null;
+  }
+  final String key = file.tag + false.toString() + true.toString();
+  final cachedFile = FileLruCache.get(key);
+  if (cachedFile != null) {
+    return cachedFile;
+  }
+  try {
+    final asset = await file.getAsset;
+    final diskFile = await asset?.originFile;
+    if (diskFile == null || !await diskFile.exists()) {
+      return null;
+    }
+    if (!Platform.isIOS) {
+      FileLruCache.put(key, diskFile);
+    }
+    return diskFile;
+  } catch (e, s) {
+    _logger.warning("Failed to get the origin video file", e, s);
+    return null;
+  }
+}
+
 Future<bool> doesLocalFileExist(EnteFile file) async {
   return await _getLocalDiskFile(file) != null;
 }

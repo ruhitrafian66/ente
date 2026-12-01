@@ -14,7 +14,6 @@ import "package:photos/events/resume_video_event.dart";
 import "package:photos/events/seekbar_triggered_event.dart";
 import "package:photos/events/use_media_kit_for_video.dart";
 import "package:photos/events/video_mute_changed_event.dart";
-import "package:photos/models/file/extensions/file_props.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/module/download/file.dart";
 import "package:photos/module/metadata/video.dart";
@@ -88,6 +87,8 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   final _transformationController = TransformationController();
   bool _isZooming = false;
   OverlayEntry? _longPressSpeedIndicatorEntry;
+  // Offline fork: measures the time from initState to the ready player.
+  final _openStopwatch = Stopwatch()..start();
 
   @override
   void initState() {
@@ -201,33 +202,24 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
         _onFileMissing();
       }
     } else {
-      await widget.file.getAsset.then((asset) async {
-        // Android trash assets may report that they do not exist.
-        final exists = await asset?.exists ?? false;
-        if (!mounted || generation != _videoLoad) {
-          return;
-        }
-        if (asset == null || !(exists || widget.file.isDeviceTrash)) {
-          _logger.warning("Device asset for the video is missing");
-          _onFileMissing();
-        } else {
-          // ignore: unawaited_futures
-          getFile(widget.file, isOrigin: true).then((file) {
-            if (!mounted || generation != _videoLoad) {
-              return;
-            }
-            if (file == null) {
-              _logger.warning("Could not read the local video file");
-              _onFileMissing();
-              return;
-            }
-            _setFilePathForNativePlayer(file.path);
-            if (Platform.isIOS) {
-              _shouldClearCache = true;
-            }
-          });
-        }
-      });
+      // Offline fork: one lookup with two plugin calls. Upstream made five
+      // (asset, exists, then asset, exists, file), and each of them waits in
+      // the plugin queue behind the thumbnail decodes.
+      final stopwatch = Stopwatch()..start();
+      final file = await getOriginVideoFile(widget.file);
+      if (!mounted || generation != _videoLoad) {
+        return;
+      }
+      _logger.info("File lookup took ${stopwatch.elapsedMilliseconds}ms");
+      if (file == null) {
+        _logger.warning("Could not read the local video file");
+        _onFileMissing();
+        return;
+      }
+      _setFilePathForNativePlayer(file.path);
+      if (Platform.isIOS) {
+        _shouldClearCache = true;
+      }
     }
   }
 
@@ -611,6 +603,9 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
 
   Future<void> _onPlaybackReady() async {
     if (_isPlaybackReady.value) return;
+    _logger.info(
+      "Playback ready ${_openStopwatch.elapsedMilliseconds}ms after initState",
+    );
     await _applyVolume();
     await _controller?.setPlaybackSpeed(widget.playbackSpeed.value);
     await _syncPlayback();
