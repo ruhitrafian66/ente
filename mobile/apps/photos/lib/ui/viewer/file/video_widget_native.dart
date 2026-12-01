@@ -133,6 +133,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     );
     _seekController.addListener(_syncSeekInteraction);
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkOpenedInPlace());
 
     loadOriginal();
 
@@ -182,9 +183,23 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     _routeAnimation = animation;
     if (animation.status == AnimationStatus.forward) {
       _isRouteSettled = false;
-      _startDuringOpen = widget.isActive;
     }
     animation.addStatusListener(_onRouteStatusChanged);
+  }
+
+  /// Offline fork: a page that the user opened from a grid is at its final
+  /// position in its first frame. A page that comes in with a swipe is not.
+  /// The route animation cannot tell them apart: on this phone it is
+  /// complete before the first build.
+  void _checkOpenedInPlace() {
+    if (!mounted || !widget.isActive) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final dx = box.localToGlobal(Offset.zero).dx;
+    _logger.info("First frame: horizontal offset $dx");
+    if (dx.abs() < 1) {
+      setState(() => _startDuringOpen = true);
+    }
   }
 
   void _onRouteStatusChanged(AnimationStatus status) {
