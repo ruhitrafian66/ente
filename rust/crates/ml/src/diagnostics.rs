@@ -81,6 +81,10 @@ pub(crate) struct AnalysisOperation {
     stage: AnalysisStage,
     started_at: Instant,
     finished: bool,
+    // Offline fork: time of each stage, for one "Rust ML timing" log line
+    // per analysed file. A stage that runs for each face is summed.
+    stage_started_at: Instant,
+    stage_times: Vec<(AnalysisStage, Duration)>,
 }
 
 impl AnalysisOperation {
@@ -95,20 +99,58 @@ impl AnalysisOperation {
             stage,
             started_at,
             finished: false,
+            stage_started_at: started_at,
+            stage_times: Vec::new(),
         }
     }
 
     pub(crate) fn set_stage(&mut self, stage: AnalysisStage) {
+        self.close_stage();
         self.stage = stage;
         ANALYSIS_MONITOR.update_stage(self.id, stage);
     }
 
+    fn close_stage(&mut self) {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.stage_started_at);
+        self.stage_started_at = now;
+        match self
+            .stage_times
+            .iter_mut()
+            .find(|(stage, _)| *stage == self.stage)
+        {
+            Some((_, total)) => *total += elapsed,
+            None => self.stage_times.push((self.stage, elapsed)),
+        }
+    }
+
+    fn timing_summary(&self) -> String {
+        self.stage_times
+            .iter()
+            .filter(|(_, time)| time.as_millis() > 0)
+            .map(|(stage, time)| format!("{}={}", stage.label(), time.as_millis()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     pub(crate) fn finish<T>(&mut self, result: &MlResult<T>) {
+        self.close_stage();
         let completed_at = Instant::now();
         let active = ANALYSIS_MONITOR.complete(self.id);
         self.finished = true;
         let elapsed = completed_at.duration_since(self.started_at);
         let watchdog_reported = active.is_some_and(|analysis| analysis.slow_reported);
+
+        if result.is_ok() {
+            log::info!(
+                "Rust ML timing: file_id={} total_ms={} run_faces={} run_clip={} {}",
+                self.context.file_id,
+                elapsed.as_millis(),
+                self.context.run_faces,
+                self.context.run_clip,
+                self.timing_summary(),
+            );
+        }
 
         if let Err(error) = result {
             log_analysis_error(

@@ -45,17 +45,23 @@ class SemanticSearchService {
   Future<void> init() async {
     if (!hasGrantedMLConsent) return;
 
-    unawaited(_scheduleWarmup(delayTextModelLoad: true));
+    // Offline fork: at app start only find the CLIP files on disk. The text
+    // model (67 MB) loads at the first open of the Search tab, or at the
+    // first query. Upstream loaded it 5 s after each start.
+    unawaited(_scheduleWarmup(loadTextModel: false));
   }
 
   Future<void> prepareForInteractiveSearch() async {
     if (!hasGrantedMLConsent) return;
 
-    await _scheduleWarmup(delayTextModelLoad: false);
+    await _scheduleWarmup(loadTextModel: true);
   }
 
   bool isMagicSearchEnabledAndReady() {
-    return hasGrantedMLConsent && _textModelIsLoaded;
+    // Offline fork: "the files are on disk" counts as ready. The Rust side
+    // loads the text model at the first query when it is not loaded.
+    return hasGrantedMLConsent &&
+        (_textModelIsLoaded || MLModelDownloadService.instance.isClipActive);
   }
 
   Future<void> _prepareVectorDbForSearch() {
@@ -63,7 +69,7 @@ class SemanticSearchService {
     return _prepareVectorDbFuture!;
   }
 
-  Future<void> _scheduleWarmup({required bool delayTextModelLoad}) async {
+  Future<void> _scheduleWarmup({required bool loadTextModel}) async {
     // Offline fork: the CLIP models are not bundled. Until they are on the
     // device the text model load fails each time, so skip the warm-up.
     if (!await MLModelDownloadService.instance.activateClipFromDisk()) return;
@@ -71,11 +77,11 @@ class SemanticSearchService {
       unawaited(_prepareVectorDbForSearch());
     }
 
-    if (_textModelIsLoaded) {
+    if (_textModelIsLoaded || !loadTextModel) {
       return;
     }
 
-    await _loadTextModel(delay: delayTextModelLoad);
+    await _loadTextModel();
   }
 
   Future<void> _prepareVectorDbForSearchInternal() async {
@@ -272,10 +278,9 @@ class SemanticSearchService {
     };
   }
 
-  Future<void> _loadTextModel({bool delay = false}) async {
+  Future<void> _loadTextModel() async {
     _logger.info("Initializing ClipText");
     try {
-      if (delay) await Future.delayed(const Duration(seconds: 5));
       await MLComputer.instance.warmUpClipTextEncoder();
       _textModelIsLoaded = true;
     } catch (e, s) {

@@ -34,6 +34,12 @@ const createFacesTable =
   );
   ''';
 
+// Offline fork: a covering index for the queries that run at each ML run
+// start and each status poll (indexed file IDs, count of faces without a
+// cluster). Without it SQLite reads every face row with its 1.5 kB embedding.
+const facesStatusIndex =
+    '''CREATE INDEX IF NOT EXISTS idx_faces_status ON $facesTable($fileIDColumn, $mlVersionColumn, $faceScore, $faceBlur, $faceIDColumn);''';
+
 const deleteFacesTable = 'DELETE FROM $facesTable';
 const faceClustersTable = 'face_clusters';
 

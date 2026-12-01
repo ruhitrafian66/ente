@@ -110,6 +110,10 @@ class DartMLDataDB
       final stopwatch = Stopwatch()..start();
       _logger.info("MLDataDB: Starting migration");
       await migrate(asyncDBConnection, _migrationScripts);
+      // Offline fork: an index for the status queries. It is created here
+      // and not as a migration script: a migration raises the database
+      // version, and an older build of the app then refuses the database.
+      await asyncDBConnection.execute(facesStatusIndex);
       _logger.info(
         "MLDataDB Migration took ${stopwatch.elapsedMilliseconds} ms",
       );

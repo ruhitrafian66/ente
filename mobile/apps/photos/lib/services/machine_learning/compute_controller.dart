@@ -1,5 +1,4 @@
 import "dart:async";
-import "dart:io";
 
 import "package:ente_photos_platform/ente_photos_platform.dart";
 import "package:logging/logging.dart";
@@ -16,7 +15,9 @@ class ComputeController {
   final _logger = Logger("ComputeController");
 
   static const _healthRequestTimeout = Duration(seconds: 5);
-  final kDefaultInteractionTimeout = Duration(seconds: Platform.isIOS ? 5 : 15);
+  // Offline fork: 5 s on Android too (upstream 15 s). Indexing waits this
+  // long after the last touch.
+  final kDefaultInteractionTimeout = const Duration(seconds: 5);
   final LocalSettings _localSettings;
   final DeviceHealthSource _deviceHealthSource;
   final DeviceHealthPolicy _deviceHealthPolicy;
