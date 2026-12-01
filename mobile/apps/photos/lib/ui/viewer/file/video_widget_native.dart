@@ -2,7 +2,6 @@ import "dart:async";
 import "dart:io";
 
 import "package:ente_pure_utils/ente_pure_utils.dart";
-import "package:ente_ui/components/loading_widget.dart";
 import "package:flutter/material.dart";
 import "package:logging/logging.dart";
 import "package:native_video_player/native_video_player.dart";
@@ -779,6 +778,8 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     }
   }
 
+  // Offline fork: only the thumbnail. Upstream put a 30% black layer and a
+  // spinner on it, which showed as a dark flash before each video.
   Widget _getLoadingWidget() {
     return Stack(
       key: const ValueKey("video_loading"),
@@ -788,29 +789,20 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
           constraints: const BoxConstraints.expand(),
           child: _getThumbnail(),
         ),
-        Container(
-          color: Colors.black.withValues(alpha: 0.3),
-          constraints: const BoxConstraints.expand(),
-        ),
-        Center(
-          child: Container(
-            width: 48,
-            height: 48,
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              color: Colors.black.withValues(alpha: 0.3),
-              border: Border.all(color: strokeFaintDark, width: 1),
+        if (_isFileMissing)
+          Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                color: Colors.black.withValues(alpha: 0.3),
+                border: Border.all(color: strokeFaintDark, width: 1),
+              ),
+              child: const Icon(Icons.error_outline, color: Colors.white),
             ),
-            child: _isFileMissing
-                ? const Icon(Icons.error_outline, color: Colors.white)
-                : const EnteLoadingWidget(
-                    size: 32,
-                    color: fillBaseDark,
-                    padding: 0,
-                  ),
           ),
-        ),
       ],
     );
   }
