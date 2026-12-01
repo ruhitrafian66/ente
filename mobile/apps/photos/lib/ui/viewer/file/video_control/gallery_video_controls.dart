@@ -213,3 +213,112 @@ class VideoProgressRow extends StatelessWidget {
     );
   }
 }
+
+/// Offline fork: time as "00:07", or "1:02:03" from one hour.
+String formatVideoClock(int totalSeconds) {
+  final hours = totalSeconds ~/ 3600;
+  final minutes = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, "0");
+  final seconds = (totalSeconds % 60).toString().padLeft(2, "0");
+  return hours > 0 ? "$hours:$minutes:$seconds" : "$minutes:$seconds";
+}
+
+const _kVideoControlSurface = Color(0xE6262626);
+const kVideoPillRowHeight = 40.0;
+const kVideoPillRowGap = 4.0;
+
+/// Offline fork: the control layout of the owner's reference gallery app.
+/// A centred pill with the play/pause icon and "position / duration", a
+/// round mute button on the right, and the seek bar below them.
+class VideoPillControls extends StatelessWidget {
+  final Widget seekBar;
+  final bool isPlaying;
+  final VoidCallback onPlayPause;
+  final int elapsedSeconds;
+  final int totalSeconds;
+  final Widget muteButton;
+
+  const VideoPillControls({
+    required this.seekBar,
+    required this.isPlaying,
+    required this.onPlayPause,
+    required this.elapsedSeconds,
+    required this.totalSeconds,
+    this.muteButton = const VideoMuteButton(),
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final safePadding = MediaQuery.paddingOf(context);
+    final timeStyle = getEnteTextTheme(context).small.copyWith(
+      color: textBaseDark,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final pill = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPlayPause,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _kVideoControlSurface,
+          borderRadius: BorderRadius.circular(kVideoPillRowHeight / 2),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 18),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                color: Colors.white,
+                size: 26,
+              ),
+              const SizedBox(width: 8),
+              Text(formatVideoClock(elapsedSeconds), style: timeStyle),
+              Text(
+                "  /  ${formatVideoClock(totalSeconds)}",
+                style: timeStyle.copyWith(
+                  color: textBaseDark.withValues(alpha: 0.6),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.only(
+        left: safePadding.left + 16,
+        right: safePadding.right + 16,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: kVideoPillRowHeight,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                pill,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: _kVideoControlSurface,
+                      shape: BoxShape.circle,
+                    ),
+                    child: muteButton,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: kVideoPillRowGap),
+          SizedBox(height: kVideoProgressRowHeight, child: seekBar),
+        ],
+      ),
+    );
+  }
+}

@@ -21,7 +21,6 @@ import "package:photos/services/wake_lock_service.dart";
 import "package:photos/states/detail_page_state.dart";
 import "package:photos/theme/colors.dart";
 import "package:photos/ui/actions/file/file_actions.dart";
-import "package:photos/ui/viewer/file/native_video_player_controls/play_pause_button.dart";
 import "package:photos/ui/viewer/file/native_video_player_controls/seek_bar.dart";
 import "package:photos/ui/viewer/file/thumbnail_widget.dart";
 import "package:photos/ui/viewer/file/video_control/gallery_video_controls.dart";
@@ -530,25 +529,6 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
                             ? null
                             : _restorePlaybackSpeed,
                       ),
-                      if (!widget.isFromMemories && isPlaybackReady)
-                        Positioned.fill(
-                          child: Center(
-                            child: ValueListenableBuilder(
-                              valueListenable: _showControls,
-                              builder: (context, showControls, _) {
-                                return AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 200),
-                                  opacity: showControls ? 1 : 0,
-                                  curve: Curves.easeInOutQuad,
-                                  child: IgnorePointer(
-                                    ignoring: !showControls,
-                                    child: PlayPauseButton(_controller),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
                       widget.isFromMemories
                           ? const SizedBox.shrink()
                           : GalleryBottomControlsPositioned(

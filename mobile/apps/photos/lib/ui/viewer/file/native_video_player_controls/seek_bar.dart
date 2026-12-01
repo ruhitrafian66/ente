@@ -1,6 +1,5 @@
 import "dart:async";
 
-import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:flutter/material.dart";
 import "package:native_video_player/native_video_player.dart";
 import "package:photos/core/event_bus.dart";
@@ -123,13 +122,21 @@ class _NativeVideoProgressControlsState
             allowedInteraction: SliderInteraction.tapAndSlide,
           ),
         );
-        return VideoProgressRow(
+        final isPlaying =
+            widget.controller.playbackStatus == PlaybackStatus.playing;
+        return VideoPillControls(
           seekBar: seekBar,
           muteButton: widget.muteButton,
-          elapsedTime: secondsToDuration(_elapsedMilliseconds ~/ 1000),
-          totalTime: secondsToDuration(
-            (_effectiveDurationInMilliseconds() ?? 0) ~/ 1000,
-          ),
+          isPlaying: isPlaying,
+          onPlayPause: () {
+            if (isPlaying) {
+              widget.controller.pause().ignore();
+            } else {
+              widget.controller.play().ignore();
+            }
+          },
+          elapsedSeconds: _elapsedMilliseconds ~/ 1000,
+          totalSeconds: (_effectiveDurationInMilliseconds() ?? 0) ~/ 1000,
         );
       },
     );
@@ -172,6 +179,8 @@ class _NativeVideoProgressControlsState
     if (widget.controller.playbackStatus == PlaybackStatus.paused) {
       _animationController.stop();
     }
+    // The play/pause icon of the pill follows the player.
+    if (mounted) setState(() {});
   }
 
   void _onPlaybackPositionChanged() {

@@ -10,7 +10,6 @@ import "package:logging/logging.dart";
 import "package:native_video_player/native_video_player.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/services/wake_lock_service.dart";
-import "package:photos/ui/viewer/file/native_video_player_controls/play_pause_button.dart";
 import "package:photos/ui/viewer/file/native_video_player_controls/seek_bar.dart";
 import "package:photos/ui/viewer/file/video_control/gallery_video_controls.dart";
 import "package:photos/ui/viewer/file/video_control/mute_button.dart";
@@ -473,15 +472,6 @@ class ExternalVideoViewerState extends State<ExternalVideoViewer>
           onLongPress: _startLongPressSpeed,
           onLongPressUp: _stopLongPressSpeed,
           onLongPressCancel: _stopLongPressSpeed,
-        ),
-      ),
-      IgnorePointer(
-        ignoring: !_showControls,
-        child: AnimatedOpacity(
-          opacity: _showControls ? 1 : 0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInQuad,
-          child: Center(child: PlayPauseButton(controller)),
         ),
       ),
       GalleryBottomControlsPositioned(
