@@ -62,7 +62,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(controller.playbackStatus, PlaybackStatus.paused);
 
-    final slider = tester.getRect(find.byType(Slider));
+    final slider = tester.getRect(find.byKey(kVideoSeekBarKey));
     await tester.tapAt(
       Offset(slider.left + slider.width * 0.75, slider.center.dy),
     );

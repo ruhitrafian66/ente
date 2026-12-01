@@ -48,7 +48,9 @@ class VideoSeekState {
 class VideoSeekController extends ChangeNotifier {
   static const _positionTolerance = Duration(milliseconds: 750);
   static const _reconciliationTimeout = Duration(seconds: 2);
-  static const _sliderSeekInterval = Duration(milliseconds: 300);
+  // Offline fork: 60 ms (upstream 300 ms), so the picture follows a slow
+  // drag frame by frame.
+  static const _sliderSeekInterval = Duration(milliseconds: 60);
 
   final Future<void> Function(Duration target) _seek;
   final Duration Function() _readPosition;

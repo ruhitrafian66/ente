@@ -73,6 +73,8 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   bool _isFileMissing = false;
   String? duration;
   double? aspectRatio;
+  // Offline fork: frames per second, for the frame-exact seek bar.
+  double? _frameRate;
   final _isPlaybackReady = ValueNotifier(false);
   bool _shouldClearCache = false;
   bool _isCompletelyVisible = false;
@@ -543,6 +545,9 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
                                         duration: duration,
                                         showControls: _showControls,
                                         seekController: _seekController,
+                                        capturePath: _filePath,
+                                        captureName: widget.file.displayName,
+                                        frameRate: _frameRate,
                                       )
                                     : const SizedBox.shrink(),
                               ),
@@ -857,6 +862,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     final videoProps = await getVideoProps(File(_filePath!));
     if (videoProps != null) {
       duration = videoProps.propData?["duration"];
+      _frameRate = double.tryParse(videoProps.fps ?? "");
 
       if (videoProps.width != null && videoProps.height != null) {
         if (videoProps.width != null && videoProps.height != 0) {
@@ -924,12 +930,18 @@ class _VideoProgressControls extends StatelessWidget {
   final String? duration;
   final ValueNotifier<bool> showControls;
   final VideoSeekController seekController;
+  final String? capturePath;
+  final String? captureName;
+  final double? frameRate;
 
   const _VideoProgressControls({
     required this.controller,
     required this.duration,
     required this.showControls,
     required this.seekController,
+    this.capturePath,
+    this.captureName,
+    this.frameRate,
   });
 
   @override
@@ -947,6 +959,9 @@ class _VideoProgressControls extends StatelessWidget {
               controller,
               durationToSeconds(duration),
               seekController,
+              capturePath: capturePath,
+              captureName: captureName,
+              frameRate: frameRate,
             ),
           ),
         );

@@ -224,6 +224,8 @@ String formatVideoClock(int totalSeconds) {
 
 const _kVideoControlSurface = Color(0xE6262626);
 const kVideoPlayPauseKey = ValueKey("video_play_pause_pill");
+const kVideoSeekBarKey = ValueKey("video_seek_bar");
+const kVideoCaptureFrameKey = ValueKey("video_capture_frame");
 const kVideoPillRowHeight = 40.0;
 const kVideoPillRowGap = 4.0;
 
@@ -236,7 +238,14 @@ class VideoPillControls extends StatelessWidget {
   final VoidCallback onPlayPause;
   final int elapsedSeconds;
   final int totalSeconds;
+
+  /// Shown in place of the elapsed time when set.
+  final String? elapsedLabel;
   final Widget muteButton;
+
+  /// Saves the current frame as an image. Null: no capture button.
+  final VoidCallback? onCaptureFrame;
+  final bool isCapturing;
 
   const VideoPillControls({
     required this.seekBar,
@@ -244,7 +253,10 @@ class VideoPillControls extends StatelessWidget {
     required this.onPlayPause,
     required this.elapsedSeconds,
     required this.totalSeconds,
+    this.elapsedLabel,
     this.muteButton = const VideoMuteButton(),
+    this.onCaptureFrame,
+    this.isCapturing = false,
     super.key,
   });
 
@@ -275,7 +287,10 @@ class VideoPillControls extends StatelessWidget {
                 size: 26,
               ),
               const SizedBox(width: 8),
-              Text(formatVideoClock(elapsedSeconds), style: timeStyle),
+              Text(
+                elapsedLabel ?? formatVideoClock(elapsedSeconds),
+                style: timeStyle,
+              ),
               Text(
                 "  /  ${formatVideoClock(totalSeconds)}",
                 style: timeStyle.copyWith(
@@ -301,6 +316,38 @@ class VideoPillControls extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 pill,
+                if (onCaptureFrame != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: GestureDetector(
+                      key: kVideoCaptureFrameKey,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: isCapturing ? null : onCaptureFrame,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: _kVideoControlSurface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: isCapturing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.crop_original_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                      ),
+                    ),
+                  ),
                 Align(
                   alignment: Alignment.centerRight,
                   child: Container(
@@ -323,4 +370,115 @@ class VideoPillControls extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Offline fork: time with hundredths of a second, as "00:07.25".
+String formatVideoClockFine(int milliseconds) {
+  final hundredths = ((milliseconds % 1000) ~/ 10).toString().padLeft(2, "0");
+  return "${formatVideoClock(milliseconds ~/ 1000)}.$hundredths";
+}
+
+/// Offline fork: the seek bar. It reports taps and drags; the owner of the
+/// bar turns a drag into a position (see `FineScrub`), so the thumb can move
+/// slower than the finger.
+class FineSeekBar extends StatelessWidget {
+  final double fraction;
+  final bool enabled;
+  final bool isDragging;
+  final void Function(double fraction) onTapAt;
+  final VoidCallback onDragStart;
+  final void Function(double dx, Duration? timeStamp, double width)
+  onDragUpdate;
+  final VoidCallback onDragEnd;
+
+  const FineSeekBar({
+    required this.fraction,
+    required this.enabled,
+    required this.isDragging,
+    required this.onTapAt,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+    super.key,
+  });
+
+  static const double _thumbRadius = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final trackWidth = width - 2 * _thumbRadius;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: !enabled || trackWidth <= 0
+              ? null
+              : (details) => onTapAt(
+                  ((details.localPosition.dx - _thumbRadius) / trackWidth)
+                      .clamp(0.0, 1.0),
+                ),
+          onHorizontalDragStart: enabled ? (_) => onDragStart() : null,
+          onHorizontalDragUpdate: enabled
+              ? (details) => onDragUpdate(
+                  details.primaryDelta ?? 0,
+                  details.sourceTimeStamp,
+                  trackWidth,
+                )
+              : null,
+          onHorizontalDragEnd: enabled ? (_) => onDragEnd() : null,
+          onHorizontalDragCancel: enabled ? onDragEnd : null,
+          child: CustomPaint(
+            size: Size(width, kVideoProgressRowHeight),
+            painter: _FineSeekBarPainter(
+              fraction: fraction.clamp(0.0, 1.0),
+              thumbRadius: isDragging ? _thumbRadius + 2 : _thumbRadius,
+              inset: _thumbRadius,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FineSeekBarPainter extends CustomPainter {
+  final double fraction;
+  final double thumbRadius;
+  final double inset;
+
+  const _FineSeekBarPainter({
+    required this.fraction,
+    required this.thumbRadius,
+    required this.inset,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const trackHeight = 3.0;
+    final y = size.height / 2;
+    final left = inset;
+    final right = size.width - inset;
+    final x = left + (right - left) * fraction;
+    final track = Paint()
+      ..color = textBaseDark.withValues(alpha: 0.3)
+      ..strokeWidth = trackHeight
+      ..strokeCap = StrokeCap.round;
+    final active = Paint()
+      ..color = backgroundElevatedLight
+      ..strokeWidth = trackHeight
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(left, y), Offset(right, y), track);
+    canvas.drawLine(Offset(left, y), Offset(x, y), active);
+    canvas.drawCircle(
+      Offset(x, y),
+      thumbRadius,
+      Paint()..color = backgroundElevatedLight,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FineSeekBarPainter oldDelegate) =>
+      oldDelegate.fraction != fraction ||
+      oldDelegate.thumbRadius != thumbRadius;
 }
