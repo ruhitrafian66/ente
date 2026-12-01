@@ -78,7 +78,17 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   final _isPlaybackReady = ValueNotifier(false);
   bool _shouldClearCache = false;
   bool _isCompletelyVisible = false;
-  final _showControls = ValueNotifier(true);
+  // Offline fork: the controls stay hidden until the user taps the screen.
+  final _showControls = ValueNotifier(false);
+  // Offline fork: state of the route transition. The page that the user
+  // opened from a grid prepares its player during the open transition and
+  // starts to play when the transition ends.
+  Animation<double>? _routeAnimation;
+  bool _isRouteChecked = false;
+  bool _isRouteSettled = true;
+  bool _isRoutePopping = false;
+  bool _startDuringOpen = false;
+  bool _isReadyPending = false;
   final _isSeeking = ValueNotifier(false);
   late final VideoSeekController _seekController;
   final _debouncer = Debouncer(const Duration(milliseconds: 2000));
@@ -155,6 +165,38 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
       enable: true,
       wakeLockFor: WakeLockFor.videoPlayback,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_isRouteChecked) return;
+    _isRouteChecked = true;
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null) return;
+    _routeAnimation = animation;
+    if (animation.status == AnimationStatus.forward) {
+      _isRouteSettled = false;
+      _startDuringOpen = widget.isActive;
+    }
+    animation.addStatusListener(_onRouteStatusChanged);
+  }
+
+  void _onRouteStatusChanged(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed) {
+      if (_isRouteSettled) return;
+      setState(() => _isRouteSettled = true);
+      if (_isReadyPending) {
+        _isReadyPending = false;
+        _isPlaybackReady.value = true;
+      }
+      unawaited(_syncPlayback());
+    } else if (status == AnimationStatus.reverse) {
+      // The page closes: hide the player, the Hero shows the flight.
+      _controller?.pause().ignore();
+      setState(() => _isRoutePopping = true);
+    }
   }
 
   @override
@@ -240,6 +282,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   @override
   void dispose() {
     _videoLoad++;
+    _routeAnimation?.removeStatusListener(_onRouteStatusChanged);
     _longPressSpeedIndicatorEntry?.remove();
     widget.playbackSpeed.removeListener(_onPlaybackSpeedChanged);
     _subscription?.cancel();
@@ -308,164 +351,183 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
 
   @override
   Widget build(BuildContext context) {
-    return Hero(
-      tag: widget.tagPrefix! + widget.file.tag,
-      child: VisibilityDetector(
-        key: Key(widget.file.generatedID?.toString() ?? widget.file.tag),
-        onVisibilityChanged: (info) {
-          if (info.visibleFraction == 1) {
-            setState(() {
-              _isCompletelyVisible = true;
-            });
-          }
-        },
-        child: GestureDetector(
-          // During zoom, keep this recognizer out of multi-touch gesture arenas.
-          onVerticalDragUpdate: _isGuestView || _isZooming
-              ? null
-              : (d) {
-                  if (d.delta.dy > dragSensitivity) {
-                    _stopPlaybackBeforeDismiss();
-                    Navigator.of(context).pop();
-                  } else if (d.delta.dy < (dragSensitivity * -1)) {
-                    showDetailsSheet(context, widget.file);
-                  }
-                },
-          child: ValueListenableBuilder(
-            valueListenable: _isPlaybackReady,
-            builder: (context, isPlaybackReady, _) {
-              return AnimatedSwitcher(
-                // Offline fork: upstream used 750 ms with exponential curves,
-                // which hid a ready video for most of that time.
-                duration: const Duration(milliseconds: 120),
+    // Offline fork: the player is not inside the Hero. A Hero removes its
+    // child from the tree during the open transition, so upstream could
+    // create the player only after the transition. Now the player prepares
+    // below the Hero during the transition, and the Hero shows the thumbnail
+    // until the player is ready.
+    return VisibilityDetector(
+      key: Key(widget.file.generatedID?.toString() ?? widget.file.tag),
+      onVisibilityChanged: (info) {
+        if (info.visibleFraction == 1 && !_isCompletelyVisible && mounted) {
+          setState(() {
+            _isCompletelyVisible = true;
+          });
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // During zoom, keep this recognizer out of multi-touch gesture arenas.
+        onVerticalDragUpdate: _isGuestView || _isZooming
+            ? null
+            : (d) {
+                if (d.delta.dy > dragSensitivity) {
+                  _stopPlaybackBeforeDismiss();
+                  Navigator.of(context).pop();
+                } else if (d.delta.dy < (dragSensitivity * -1)) {
+                  showDetailsSheet(context, widget.file);
+                }
+              },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ValueListenableBuilder(
+              valueListenable: _isPlaybackReady,
+              builder: (context, isPlaybackReady, _) {
                 // Two high-resolution portrait videos can blank one another.
-                // Load only the completely visible one.
-                child: !_isCompletelyVisible || _filePath == null
-                    ? _getLoadingWidget()
-                    : Stack(
-                        key: const ValueKey("video_ready"),
-                        children: [
-                          ZoomableVideoViewer(
-                            transformationController: _transformationController,
-                            onInteractionLockChanged: _onInteractionLockChanged,
-                            child: Center(
-                              child: AspectRatio(
-                                aspectRatio: aspectRatio ?? 1,
-                                child: NativeVideoPlayerView(
-                                  onViewReady: _initializeController,
-                                ),
-                              ),
+                // After a swipe, load only the completely visible one.
+                if (_filePath == null ||
+                    !(_isCompletelyVisible || _startDuringOpen)) {
+                  return const SizedBox.shrink();
+                }
+                return Opacity(
+                  opacity: isPlaybackReady && !_isRoutePopping ? 1 : 0,
+                  child: Stack(
+                    key: const ValueKey("video_ready"),
+                    children: [
+                      ZoomableVideoViewer(
+                        transformationController: _transformationController,
+                        onInteractionLockChanged: _onInteractionLockChanged,
+                        child: Center(
+                          child: AspectRatio(
+                            aspectRatio: aspectRatio ?? 1,
+                            child: NativeVideoPlayerView(
+                              onViewReady: _initializeController,
                             ),
                           ),
-                          if (!widget.isFromMemories)
-                            ValueListenableBuilder(
+                        ),
+                      ),
+                      if (!widget.isFromMemories)
+                        ValueListenableBuilder(
+                          valueListenable: _showControls,
+                          builder: (context, showControls, child) {
+                            return AnimatedOpacity(
+                              duration: const Duration(milliseconds: 200),
+                              opacity: showControls ? 1 : 0,
+                              curve: Curves.easeInOutQuad,
+                              child: child,
+                            );
+                          },
+                          child: VideoBottomScrim(
+                            hasCaption:
+                                widget.file.caption?.isNotEmpty ?? false,
+                          ),
+                        ),
+                      DoubleTapSeekOverlay(
+                        enabled: () =>
+                            !widget.isFromMemories && isPlaybackReady,
+                        position: () => _seekController.position,
+                        duration: () =>
+                            _seekController.duration ?? Duration.zero,
+                        seekBy: _seekController.seekBy,
+                        onSeekInteraction: () {
+                          _showControls.value = true;
+                        },
+                        onSingleTap: widget.isFromMemories
+                            ? null
+                            : () {
+                                _showControls.value = !_showControls.value;
+                                if (widget.playbackCallback != null) {
+                                  widget.playbackCallback!(
+                                    !_showControls.value,
+                                    FullScreenRequestReason.userInteraction,
+                                  );
+                                }
+                              },
+                        onLongPress: () {
+                          if (widget.isFromMemories) {
+                            widget.playbackCallback?.call(
+                              false,
+                              FullScreenRequestReason.userInteraction,
+                            );
+                            _controller?.pause();
+                          } else {
+                            _startLongPressSpeed();
+                          }
+                        },
+                        onLongPressUp: () {
+                          if (widget.isFromMemories && widget.isActive) {
+                            widget.playbackCallback?.call(
+                              true,
+                              FullScreenRequestReason.userInteraction,
+                            );
+                            _controller?.play();
+                          } else if (!widget.isFromMemories) {
+                            _restorePlaybackSpeed();
+                          }
+                        },
+                        onLongPressCancel: widget.isFromMemories
+                            ? null
+                            : _restorePlaybackSpeed,
+                      ),
+                      if (!widget.isFromMemories && isPlaybackReady)
+                        Positioned.fill(
+                          child: Center(
+                            child: ValueListenableBuilder(
                               valueListenable: _showControls,
-                              builder: (context, showControls, child) {
+                              builder: (context, showControls, _) {
                                 return AnimatedOpacity(
                                   duration: const Duration(milliseconds: 200),
                                   opacity: showControls ? 1 : 0,
                                   curve: Curves.easeInOutQuad,
-                                  child: child,
+                                  child: IgnorePointer(
+                                    ignoring: !showControls,
+                                    child: PlayPauseButton(_controller),
+                                  ),
                                 );
                               },
-                              child: VideoBottomScrim(
-                                hasCaption:
-                                    widget.file.caption?.isNotEmpty ?? false,
-                              ),
                             ),
-                          DoubleTapSeekOverlay(
-                            enabled: () =>
-                                !widget.isFromMemories && isPlaybackReady,
-                            position: () => _seekController.position,
-                            duration: () =>
-                                _seekController.duration ?? Duration.zero,
-                            seekBy: _seekController.seekBy,
-                            onSeekInteraction: () {
-                              _showControls.value = true;
-                            },
-                            onSingleTap: widget.isFromMemories
-                                ? null
-                                : () {
-                                    _showControls.value = !_showControls.value;
-                                    if (widget.playbackCallback != null) {
-                                      widget.playbackCallback!(
-                                        !_showControls.value,
-                                        FullScreenRequestReason.userInteraction,
-                                      );
-                                    }
-                                  },
-                            onLongPress: () {
-                              if (widget.isFromMemories) {
-                                widget.playbackCallback?.call(
-                                  false,
-                                  FullScreenRequestReason.userInteraction,
-                                );
-                                _controller?.pause();
-                              } else {
-                                _startLongPressSpeed();
-                              }
-                            },
-                            onLongPressUp: () {
-                              if (widget.isFromMemories && widget.isActive) {
-                                widget.playbackCallback?.call(
-                                  true,
-                                  FullScreenRequestReason.userInteraction,
-                                );
-                                _controller?.play();
-                              } else if (!widget.isFromMemories) {
-                                _restorePlaybackSpeed();
-                              }
-                            },
-                            onLongPressCancel: widget.isFromMemories
-                                ? null
-                                : _restorePlaybackSpeed,
                           ),
-                          if (!widget.isFromMemories && isPlaybackReady)
-                            Positioned.fill(
-                              child: Center(
-                                child: ValueListenableBuilder(
-                                  valueListenable: _showControls,
-                                  builder: (context, showControls, _) {
-                                    return AnimatedOpacity(
-                                      duration: const Duration(
-                                        milliseconds: 200,
-                                      ),
-                                      opacity: showControls ? 1 : 0,
-                                      curve: Curves.easeInOutQuad,
-                                      child: IgnorePointer(
-                                        ignoring: !showControls,
-                                        child: PlayPauseButton(_controller),
-                                      ),
-                                    );
-                                  },
-                                ),
+                        ),
+                      widget.isFromMemories
+                          ? const SizedBox.shrink()
+                          : GalleryBottomControlsPositioned(
+                              bottom: kVideoProgressRowBottomInset,
+                              child: SafeArea(
+                                top: false,
+                                left: false,
+                                right: false,
+                                child: isPlaybackReady
+                                    ? _VideoProgressControls(
+                                        controller: _controller!,
+                                        duration: duration,
+                                        showControls: _showControls,
+                                        seekController: _seekController,
+                                      )
+                                    : const SizedBox.shrink(),
                               ),
                             ),
-                          if (!isPlaybackReady)
-                            Positioned.fill(child: _getLoadingWidget()),
-                          widget.isFromMemories
-                              ? const SizedBox.shrink()
-                              : GalleryBottomControlsPositioned(
-                                  bottom: kVideoProgressRowBottomInset,
-                                  child: SafeArea(
-                                    top: false,
-                                    left: false,
-                                    right: false,
-                                    child: isPlaybackReady
-                                        ? _VideoProgressControls(
-                                            controller: _controller!,
-                                            duration: duration,
-                                            showControls: _showControls,
-                                            seekController: _seekController,
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ),
-                        ],
-                      ),
-              );
-            },
-          ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Hero(
+                  tag: widget.tagPrefix! + widget.file.tag,
+                  child: ValueListenableBuilder(
+                    valueListenable: _isPlaybackReady,
+                    builder: (context, isPlaybackReady, _) {
+                      return isPlaybackReady
+                          ? const SizedBox.expand()
+                          : _getLoadingWidget();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -602,7 +664,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   }
 
   Future<void> _onPlaybackReady() async {
-    if (_isPlaybackReady.value) return;
+    if (_isPlaybackReady.value || _isReadyPending) return;
     _logger.info(
       "Playback ready ${_openStopwatch.elapsedMilliseconds}ms after initState",
     );
@@ -611,7 +673,12 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     await _syncPlayback();
     final durationInSeconds = durationToSeconds(duration) ?? 10;
     widget.onFinalFileLoad?.call(memoryDuration: durationInSeconds);
-    _isPlaybackReady.value = true;
+    if (!mounted) return;
+    if (_isRouteSettled) {
+      _isPlaybackReady.value = true;
+    } else {
+      _isReadyPending = true;
+    }
   }
 
   void _onPlaybackEnded() async {
@@ -638,7 +705,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   Future<void> _syncPlayback() async {
     final controller = _controller;
     if (controller == null) return;
-    if (widget.isActive) {
+    if (widget.isActive && _isRouteSettled && !_isRoutePopping) {
       await controller.play();
     } else {
       await controller.pause();
