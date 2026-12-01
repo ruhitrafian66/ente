@@ -14,11 +14,9 @@ import "package:photos/models/file/extensions/file_props.dart";
 import 'package:photos/models/file/file.dart';
 import 'package:photos/module/download/file.dart';
 import "package:photos/src/rust/api/motion_photo_api.dart";
-import "package:photos/states/detail_page_state.dart";
 import 'package:photos/ui/notification/toast.dart';
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
 import "package:photos/ui/viewer/file/live_image_long_press_router.dart";
-import "package:photos/ui/viewer/file/qr_code_detection_helper.dart";
 import 'package:photos/ui/viewer/file/zoomable_image.dart';
 
 class ZoomableLiveImageNew extends StatefulWidget {
@@ -31,7 +29,6 @@ class ZoomableLiveImageNew extends StatefulWidget {
   final ValueChanged<File>? onFinalImageLoaded;
   final FileViewerImagePageReadinessRegistration?
   onImagePageReadinessRegistration;
-  final ValueNotifier<QrCodeDetectionResult?>? qrDetectionsNotifier;
   final GestureLongPressStartCallback? onTextSelectionStart;
 
   const ZoomableLiveImageNew(
@@ -44,7 +41,6 @@ class ZoomableLiveImageNew extends StatefulWidget {
     this.onFinalFileLoad,
     this.onFinalImageLoaded,
     this.onImagePageReadinessRegistration,
-    this.qrDetectionsNotifier,
     this.onTextSelectionStart,
   });
 
@@ -93,55 +89,6 @@ class _ZoomableLiveImageNewState extends State<ZoomableLiveImageNew>
     });
   }
 
-  bool _isPositionInQrRegion(Offset localPosition) {
-    final detections = widget.qrDetectionsNotifier?.value?.forFile(
-      widget.enteFile,
-    );
-    if (detections == null || detections.isEmpty) return false;
-    final file = widget.enteFile;
-    if (!file.hasDimensions) return false;
-
-    final size = context.size;
-    if (size == null) return false;
-
-    final imageAspect = file.width / file.height;
-    final widgetAspect = size.width / size.height;
-
-    double displayW, displayH;
-    if (imageAspect > widgetAspect) {
-      displayW = size.width;
-      displayH = size.width / imageAspect;
-    } else {
-      displayH = size.height;
-      displayW = size.height * imageAspect;
-    }
-
-    final offsetX = (size.width - displayW) / 2;
-    final offsetY = (size.height - displayH) / 2;
-
-    final normX = (localPosition.dx - offsetX) / displayW;
-    final normY = (localPosition.dy - offsetY) / displayH;
-
-    for (final d in detections) {
-      if (normX >= d.x &&
-          normX <= d.x + d.width &&
-          normY >= d.y &&
-          normY <= d.y + d.height) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool _isLongPressInVisibleQrRegion(Offset localPosition) {
-    final isQrOverlayVisible =
-        !(InheritedDetailPageState.maybeOf(
-              context,
-            )?.enableFullScreenNotifier.value ??
-            true);
-    return isQrOverlayVisible && _isPositionInQrRegion(localPosition);
-  }
-
   void _setPlaybackPressed(bool isPressed) {
     if (!isPressed) {
       _videoController?.player.pause().ignore();
@@ -164,8 +111,6 @@ class _ZoomableLiveImageNewState extends State<ZoomableLiveImageNew>
   }
 
   void _onLongPressStart(LongPressStartDetails details) {
-    if (_isLongPressInVisibleQrRegion(details.localPosition)) return;
-
     final onTextSelectionStart = widget.onTextSelectionStart;
     if (onTextSelectionStart == null || _enteFile.isLivePhoto) {
       _setPlaybackPressed(true);

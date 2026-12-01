@@ -40,8 +40,6 @@ import 'package:photos/ui/viewer/file/file_widget.dart';
 import "package:photos/ui/viewer/file/gallery_file_viewer_filmstrip.dart";
 import "package:photos/ui/viewer/file/ocr/inline_text_detection.dart";
 import "package:photos/ui/viewer/file/panorama_viewer_screen.dart";
-import "package:photos/ui/viewer/file/qr_code_detection_helper.dart";
-import "package:photos/ui/viewer/file/qr_code_highlight_overlay.dart";
 import "package:photos/ui/viewer/file/video_control/gallery_video_controls.dart";
 import 'package:photos/ui/viewer/gallery/gallery.dart';
 import 'package:photos/utils/dialog_util.dart';
@@ -197,7 +195,6 @@ class _BodyState extends State<_Body> {
   bool isGuestView = false;
   bool swipeLocked = false;
   late final StreamSubscription<GuestViewEvent> _guestViewEventSubscription;
-  QrCodeDetectionHelper? _qrHelper;
   final Map<String, File> _renderedFiles = {};
   final _playbackSpeed = ValueNotifier<double>(1.0);
   final Map<EnteFile, int> _fileIndexByIdentity = Map.identity();
@@ -250,10 +247,6 @@ class _BodyState extends State<_Body> {
       });
       _syncBottomControlsInset();
     });
-    if (widget.config.mode == DetailPageMode.full) {
-      _qrHelper = QrCodeDetectionHelper();
-    }
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final selectedFile = _selectedFile;
@@ -261,7 +254,6 @@ class _BodyState extends State<_Body> {
         Navigator.maybePop(context).ignore();
         return;
       }
-      _evaluateQrIfEligible(selectedFile);
       widget.config.onPageReady?.call(context);
     });
   }
@@ -284,7 +276,6 @@ class _BodyState extends State<_Body> {
     _filmstripCoordinator.dispose();
     _pageController.dispose();
     _selectedIndexNotifier.dispose();
-    _qrHelper?.dispose();
     _playbackSpeed.dispose();
     super.dispose();
 
@@ -442,27 +433,6 @@ class _BodyState extends State<_Body> {
                 },
                 valueListenable: _selectedIndexNotifier,
               ),
-              if (_qrHelper != null)
-                ValueListenableBuilder(
-                  valueListenable: _selectedIndexNotifier,
-                  builder: (BuildContext context, int selectedIndex, _) {
-                    if (widget.config.mode != DetailPageMode.full ||
-                        isGuestView ||
-                        _files![selectedIndex].isTrash) {
-                      return const SizedBox.shrink();
-                    }
-                    return ValueListenableBuilder(
-                      valueListenable: _qrHelper!.qrDetectionsNotifier,
-                      builder: (context, result, _) {
-                        final file = _files![selectedIndex];
-                        return QrCodeHighlightOverlay(
-                          detections: result?.forFile(file) ?? const [],
-                          file: file,
-                        );
-                      },
-                    );
-                  },
-                ),
               ValueListenableBuilder(
                 valueListenable: _selectedIndexNotifier,
                 builder: (BuildContext context, int selectedIndex, _) {
@@ -619,14 +589,10 @@ class _BodyState extends State<_Body> {
           backgroundDecoration: const BoxDecoration(color: Colors.black),
           onFinalImageLoaded: (localFile) {
             _renderedFiles[file.tag] = localFile;
-            if (_selectedFile?.tag == file.tag) {
-              _evaluateQrIfEligible(file);
-            }
           },
           onImagePageReadinessRegistration: _shouldShowFilmstrip
               ? _imagePageReadinessRegistration
               : null,
-          qrDetectionsNotifier: _qrHelper?.qrDetectionsNotifier,
           playbackSpeed: _playbackSpeed,
           onTextSelectionStart:
               widget.config.mode == DetailPageMode.full &&
@@ -698,13 +664,6 @@ class _BodyState extends State<_Body> {
     }
   }
 
-  void _evaluateQrIfEligible(EnteFile file) {
-    _qrHelper?.evaluateFile(
-      file,
-      isGuestView || file.isTrash ? null : _renderedFiles[file.tag],
-    );
-  }
-
   bool shouldAutoPlay() {
     if (_isFirstOpened) {
       _isFirstOpened = false;
@@ -726,7 +685,6 @@ class _BodyState extends State<_Body> {
 
   void _runSelectedFileSideEffects(EnteFile file) {
     Bus.instance.fire(GuestViewEvent(isGuestView, swipeLocked));
-    _evaluateQrIfEligible(file);
   }
 
   Future<void> _onFileRemoved(EnteFile file) async {
@@ -764,11 +722,6 @@ class _BodyState extends State<_Body> {
     });
     _clearZoomNotifiers();
     _syncBottomControlsInset();
-    final selectedFile = _selectedFile;
-    if (selectedFile != null) {
-      _evaluateQrIfEligible(selectedFile);
-    }
-
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_pageController.hasClients) return;
     final currentPageIndex = _pageController.page?.round() ?? oldSelectedIndex;

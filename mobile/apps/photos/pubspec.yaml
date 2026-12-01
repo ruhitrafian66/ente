@@ -43,8 +43,6 @@ dependencies:
     path: plugins/ente_photos_platform
   ente_pure_utils:
     path: ../../packages/ente_pure_utils
-  ente_qr:
-    path: ../../packages/ente_qr
   ente_strings:
     path: ../../packages/strings
   ente_ui:
@@ -119,7 +117,6 @@ dependencies:
     git:
       url: https://github.com/KasemJaffer/receive_sharing_intent.git
       ref: 2cea396843cd3ab1b5ec4334be4233864637874e
-  rive: 0.14.0-dev.13
   scrollable_positioned_list: 0.3.8
   share_plus: 12.0.0
   shared_preferences: 2.5.4

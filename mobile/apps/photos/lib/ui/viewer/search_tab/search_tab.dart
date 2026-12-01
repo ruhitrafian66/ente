@@ -14,7 +14,6 @@ import "package:photos/service_locator.dart";
 import "package:photos/states/all_sections_examples_state.dart";
 import "package:photos/theme/ente_theme.dart";
 import "package:photos/ui/components/banners/ml_progress_banner.dart";
-import "package:photos/ui/rewind/entry/rewind_search_ticket.dart";
 import "package:photos/ui/viewer/search/result/no_result_widget.dart";
 import "package:photos/ui/viewer/search/search_suggestions.dart";
 import "package:photos/ui/viewer/search/search_widget.dart";
@@ -266,7 +265,6 @@ class _AllSearchSectionsState extends State<AllSearchSections> {
           final hasSurfacedFaces =
               resultsBySection[SectionType.face]!.isNotEmpty;
           final sectionWidgets = [
-            const RewindSearchTicket(),
             hasSurfacedFaces
                 ? const SizedBox.shrink()
                 : Padding(

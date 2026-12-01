@@ -52,9 +52,6 @@ const bool kOfflineUsearchForSuggestions = true;
 /// with the Android decoder, not with the Rust decoder.
 const bool kOfflineUseRustForHeicDecoder = false;
 
-/// Former `rewind` flag. Rewind also needs an asset pack that is not bundled.
-const bool kOfflineRewind = false;
-
 // S25 tuning constants. Each comment gives the upstream value.
 
 /// Minimum battery level (percent) for ML compute. Upstream: 20.

@@ -82,7 +82,7 @@ class _TrashPageState extends State<_TrashPage> {
         selectedFiles: _selectedFiles,
         initialFiles: null,
         emptyState: EmptyStateComponent(
-          assetPath: "assets/ente-trash-ducky.riv",
+          assetPath: "assets/on_device_empty.png",
           animated: true,
           illustrationSize: const Size(204, 161),
           title: l10n.deletedItemsStayHereForThirtyDays,

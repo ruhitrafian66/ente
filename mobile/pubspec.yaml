@@ -26,7 +26,6 @@ workspace:
   - packages/ente_crypto_api
   - packages/ente_icons
   - packages/ente_pure_utils
-  - packages/ente_qr
   - packages/local_auth_linux
   - packages/lock_screen
   - packages/native_video_editor

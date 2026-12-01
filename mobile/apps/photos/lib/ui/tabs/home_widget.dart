@@ -10,7 +10,6 @@ import "package:media_extension/media_extension_action_types.dart";
 import "package:move_to_background/move_to_background.dart";
 import "package:photos/core/event_bus.dart";
 import "package:photos/events/backup_folders_updated_event.dart";
-import "package:photos/events/christmas_banner_event.dart";
 import "package:photos/events/clear_and_unfocus_search_bar_event.dart";
 import "package:photos/events/homepage_swipe_to_select_in_progress_event.dart";
 import "package:photos/events/opened_settings_event.dart";
@@ -32,14 +31,10 @@ import "package:photos/theme/ente_theme.dart";
 import "package:photos/ui/components/buttons/button_widget.dart";
 import "package:photos/ui/components/models/button_type.dart";
 import "package:photos/ui/extents_page_view.dart";
-import "package:photos/ui/home/christmas/christmas_pull_animation.dart";
-import "package:photos/ui/home/christmas/christmas_utils.dart";
-import "package:photos/ui/home/christmas/snow_fall_overlay.dart";
 import "package:photos/ui/home/grant_permissions_widget.dart";
 import "package:photos/ui/home/header_widget.dart";
 import "package:photos/ui/home/home_bottom_nav_bar.dart";
 import "package:photos/ui/home/home_gallery_widget.dart";
-import "package:photos/ui/rewind/entry/rewind_entry.dart";
 import "package:photos/ui/settings_page.dart";
 import "package:photos/ui/tabs/albums_tab.dart";
 import "package:photos/ui/viewer/actions/file_viewer.dart";
@@ -63,10 +58,6 @@ class _HomeWidgetState extends State<HomeWidget> {
   final PageController _pageController = PageController();
   int _selectedTabIndex = 0;
   final ValueNotifier<int> _selectedTabIndexNotifier = ValueNotifier<int>(0);
-  final ValueNotifier<double> _christmasPullOffsetNotifier =
-      ValueNotifier<double>(0);
-  final ValueNotifier<bool> _christmasPullReleasedNotifier =
-      ValueNotifier<bool>(false);
 
   // ignore: unused_field
   StreamSubscription? _intentDataStreamSubscription;
@@ -88,8 +79,6 @@ class _HomeWidgetState extends State<HomeWidget> {
   late StreamSubscription<BackupFoldersUpdatedEvent> _backupFoldersUpdatedEvent;
   late StreamSubscription<HomepageSwipeToSelectInProgressEvent>
   _homepageSwipeToSelectInProgressEventSubscription;
-  late StreamSubscription<ChristmasBannerEvent>
-  _christmasBannerEventSubscription;
 
   // Offline fork: there is no feed tab.
   List<int> get _tabIndices => homeTabIndices();
@@ -181,14 +170,6 @@ class _HomeWidgetState extends State<HomeWidget> {
         .listen((inProgress) {
           _swipeToSelectInProgressNotifier.value = inProgress.isInProgress;
         });
-
-    _christmasBannerEventSubscription = Bus.instance
-        .on<ChristmasBannerEvent>()
-        .listen((_) {
-          if (mounted) {
-            setState(() {});
-          }
-        });
   }
 
   Future<void> syncWidget() async {
@@ -221,11 +202,8 @@ class _HomeWidgetState extends State<HomeWidget> {
     _shouldSearchTabSearchConsumeBackNotifier.dispose();
     _pageController.dispose();
     _homepageSwipeToSelectInProgressEventSubscription.cancel();
-    _christmasBannerEventSubscription.cancel();
     _swipeToSelectInProgressNotifier.dispose();
     _selectedTabIndexNotifier.dispose();
-    _christmasPullOffsetNotifier.dispose();
-    _christmasPullReleasedNotifier.dispose();
     super.dispose();
   }
 
@@ -461,35 +439,6 @@ class _HomeWidgetState extends State<HomeWidget> {
                 return _getBody(context);
               },
             ),
-            if (isChristmasPeriod())
-              ValueListenableBuilder<double>(
-                valueListenable: _christmasPullOffsetNotifier,
-                builder: (context, pullOffset, child) {
-                  return ValueListenableBuilder<bool>(
-                    valueListenable: _christmasPullReleasedNotifier,
-                    builder: (context, isReleased, child) {
-                      if (pullOffset <= 0) {
-                        return const SizedBox.shrink();
-                      }
-                      return Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: ChristmasPullOverlay(
-                          pullOffset: pullOffset,
-                          isReleased: isReleased,
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            if (isChristmasPeriod())
-              Positioned.fill(
-                child: FadingSnowOverlay(
-                  pullOffsetNotifier: _christmasPullOffsetNotifier,
-                ),
-              ),
           ],
         ),
 
@@ -590,47 +539,10 @@ class _HomeWidgetState extends State<HomeWidget> {
                   },
                 );
               },
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (!isChristmasPeriod()) return false;
-
-                  if (notification.metrics.axis != Axis.vertical) return false;
-
-                  const double maxPullOffset = 200.0;
-
-                  if (notification is ScrollUpdateNotification) {
-                    final double pixels = notification.metrics.pixels;
-                    if (pixels < 0) {
-                      if (pixels < -maxPullOffset) {
-                        final scrollPosition = Scrollable.of(
-                          notification.context!,
-                        ).position;
-                        scrollPosition.correctBy(-maxPullOffset - pixels);
-                      }
-
-                      final double clampedOffset = (-pixels).clamp(
-                        0.0,
-                        maxPullOffset,
-                      );
-                      _christmasPullOffsetNotifier.value = clampedOffset;
-                      if (_christmasPullReleasedNotifier.value) {
-                        _christmasPullReleasedNotifier.value = false;
-                      }
-                    } else if (_christmasPullOffsetNotifier.value != 0) {
-                      _christmasPullOffsetNotifier.value = 0;
-                    }
-                  } else if (notification is ScrollEndNotification) {
-                    if (_christmasPullOffsetNotifier.value > 0) {
-                      _christmasPullReleasedNotifier.value = true;
-                    }
-                  }
-                  return false;
-                },
-                child: HomeGalleryWidget(
-                  header: const HeaderWidget(),
-                  footer: const SizedBox(height: 160),
-                  selectedFiles: _selectedFiles,
-                ),
+              child: HomeGalleryWidget(
+                header: const HeaderWidget(),
+                footer: const SizedBox(height: 160),
+                selectedFiles: _selectedFiles,
               ),
             );
           },
@@ -681,11 +593,6 @@ class _HomeWidgetState extends State<HomeWidget> {
     final String? payload = notificationResponse.payload;
     if (payload != null) {
       debugPrint('notification payload: $payload');
-      final uri = Uri.tryParse(payload);
-      if (uri != null && uri.host.toLowerCase() == "rewind") {
-        await RewindEntry.openWhenReady(context);
-        return;
-      }
       if (payload.toLowerCase().contains("onthisday")) {
         // ignore: unawaited_futures
         memoriesCacheService.goToOnThisDayMemory();

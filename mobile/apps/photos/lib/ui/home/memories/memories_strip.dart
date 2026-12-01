@@ -30,8 +30,6 @@ import "package:photos/ui/home/memories/memory_card_constants.dart";
 import "package:photos/ui/home/memories/memory_cover_util.dart";
 import "package:photos/ui/home/memories/memory_lane_card.dart";
 import "package:photos/ui/home/memories/specials/special_memory_card.dart";
-import "package:photos/ui/rewind/entry/rewind_entry.dart";
-import "package:photos/ui/rewind/entry/rewind_memory_tile.dart";
 
 class MemoryCardWrapper {
   final String id;
@@ -105,7 +103,6 @@ class _MemoriesStripWidgetState extends State<MemoriesStripWidget> {
     MemoryLaneService.instance.readyPersonIds.addListener(
       _onMemoryLaneReadyTimelinesChanged,
     );
-    rewindService.changes.addListener(_onRewindChanged);
   }
 
   @override
@@ -121,7 +118,6 @@ class _MemoriesStripWidgetState extends State<MemoriesStripWidget> {
     MemoryLaneService.instance.readyPersonIds.removeListener(
       _onMemoryLaneReadyTimelinesChanged,
     );
-    rewindService.changes.removeListener(_onRewindChanged);
     super.dispose();
   }
 
@@ -154,11 +150,10 @@ class _MemoriesStripWidgetState extends State<MemoriesStripWidget> {
         if (snapshot.connectionState != ConnectionState.done) {
           return SizedBox(height: cardHeight + 24);
         }
-        final rewind = RewindEntry.current();
-        if (_memories.isEmpty && rewind == null) {
+        if (_memories.isEmpty) {
           return const SizedBox.shrink();
         }
-        final cards = _buildCards(_memories, cardHeight, rewind);
+        final cards = _buildCards(_memories, cardHeight);
         return Padding(
           padding: const EdgeInsets.only(top: 12, bottom: 10),
           child: SizedBox(
@@ -202,7 +197,6 @@ class _MemoriesStripWidgetState extends State<MemoriesStripWidget> {
   List<MemoryCardWrapper> _buildCards(
     List<SmartMemory> memories,
     double cardHeight,
-    RewindEntry? rewind,
   ) {
     final memoryLane = _memoryLane;
     final memoryLanePerson = _memoryLanePerson;
@@ -300,32 +294,7 @@ class _MemoriesStripWidgetState extends State<MemoriesStripWidget> {
       ...cards.skip((hasMemoryLane ? 1 : 0) + memoryLaneIndex),
       if (memoryLaneCard != null && hasSeenMemoryLane) memoryLaneCard,
     ];
-    if (rewind != null) {
-      final unseenIds = {
-        for (final memory in memories)
-          if (!memory.memories.every((item) => item.isSeen())) memory.id,
-        if (memoryLaneCard != null && !hasSeenMemoryLane) memoryLaneCard.id,
-      };
-      strip.insert(
-        rewind.dismissed
-            ? strip.lastIndexWhere((card) => unseenIds.contains(card.id)) + 1
-            : 0,
-        MemoryCardWrapper(
-          id: "rewind",
-          widget: () => RewindMemoryTile(
-            entry: rewind,
-            size: Size(_cardWidth, cardHeight),
-            onTap: () => rewind.open(context),
-            onDismiss: rewind.dismissed ? null : rewind.dismiss,
-          ),
-        ),
-      );
-    }
     return strip;
-  }
-
-  void _onRewindChanged() {
-    if (mounted) setState(() {});
   }
 
   Future<void> _fetchCraftingMemoriesShouldShow() async {

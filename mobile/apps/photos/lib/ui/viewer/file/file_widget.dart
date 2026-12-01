@@ -7,7 +7,6 @@ import 'package:photos/models/file/file.dart';
 import 'package:photos/models/file/file_type.dart';
 import "package:photos/states/detail_page_state.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
-import "package:photos/ui/viewer/file/qr_code_detection_helper.dart";
 import "package:photos/ui/viewer/file/video_widget.dart";
 import "package:photos/ui/viewer/file/zoomable_live_image_new.dart";
 
@@ -28,7 +27,6 @@ class FileWidget extends StatelessWidget {
   final ValueChanged<File>? onFinalImageLoaded;
   final FileViewerImagePageReadinessRegistration?
   onImagePageReadinessRegistration;
-  final ValueNotifier<QrCodeDetectionResult?>? qrDetectionsNotifier;
   final GestureLongPressStartCallback? onTextSelectionStart;
 
   const FileWidget(
@@ -47,7 +45,6 @@ class FileWidget extends StatelessWidget {
     this.onFinalFileLoad,
     this.onFinalImageLoaded,
     this.onImagePageReadinessRegistration,
-    this.qrDetectionsNotifier,
     this.onTextSelectionStart,
     super.key,
   });
@@ -68,7 +65,6 @@ class FileWidget extends StatelessWidget {
         onFinalFileLoad: onFinalFileLoad,
         onFinalImageLoaded: onFinalImageLoaded,
         onImagePageReadinessRegistration: onImagePageReadinessRegistration,
-        qrDetectionsNotifier: qrDetectionsNotifier,
         onTextSelectionStart: onTextSelectionStart,
       );
     } else if (file.fileType == FileType.video) {

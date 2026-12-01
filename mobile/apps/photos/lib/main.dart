@@ -44,7 +44,6 @@ import 'package:photos/services/memory_lane/memory_lane_service.dart';
 import "package:photos/services/notification_service.dart";
 import "package:photos/services/person_folders/person_folder_service.dart";
 import "package:photos/services/process_activity.dart";
-import "package:photos/services/rewind/rewind_2025_leftovers.dart";
 import 'package:photos/services/search_service.dart';
 import 'package:photos/services/sync/local_sync_service.dart';
 import "package:photos/services/sync/sync_service.dart";
@@ -55,7 +54,6 @@ import "package:photos/utils/bg_task_utils.dart";
 import "package:photos/utils/device_info.dart";
 import "package:photos/utils/intent_util.dart";
 import "package:photos/utils/photos_crypto_api_adapter.dart";
-import 'package:rive/rive.dart' as rive;
 import 'package:shared_preferences/shared_preferences.dart';
 
 final _logger = Logger("main");
@@ -103,7 +101,6 @@ void main() async {
       }
     });
   }
-  await rive.RiveNative.init();
   // Offline fork: MediaKit is initialised at the first use of its player,
   // not at each app start.
 
@@ -307,7 +304,6 @@ Future<void> _runMinimally(
     await _homeWidgetSync(true);
 
     if (shouldStop?.call() ?? false) return;
-    await rewindService.refresh();
 
     if (shouldStop?.call() ?? false) return;
     if (hasGrantedMLConsent) {
@@ -439,8 +435,6 @@ Future<void> _init(bool isBackground, {String via = ''}) async {
         },
       ),
     );
-    unawaited(removeRewind2025Leftovers(preferences));
-    if (!isBackground) rewindService.scheduleRefresh();
     logLocalSettings();
     initComplete = true;
     _stopHearBeat = true;

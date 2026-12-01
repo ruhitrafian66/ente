@@ -271,7 +271,6 @@ class MLService {
       computeController.releaseCompute(ml: true);
     }
     if (disposition == MlRunDisposition.completed && _mlControllerStatus) {
-      await rewindService.refresh(afterMlRun: true);
     }
     return disposition;
   }

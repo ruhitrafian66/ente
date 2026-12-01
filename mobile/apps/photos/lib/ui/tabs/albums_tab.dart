@@ -219,7 +219,7 @@ class _AlbumsTabState extends State<AlbumsTab>
       child: TickerMode(
         enabled: widget.isActive,
         child: EmptyStateComponent(
-          assetPath: "assets/ente-nomatch-ducky.riv",
+          assetPath: "assets/on_device_empty.png",
           animated: true,
           illustrationSize: const Size(181, 138),
           title: strings.noMatchesFound,
