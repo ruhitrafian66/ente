@@ -92,7 +92,12 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   bool _isRouteSettled = true;
   bool _isRoutePopping = false;
   bool _startDuringOpen = false;
-  bool _isReadyPending = false;
+  // Offline fork: the player reported "ready". The thumbnail stays on top
+  // for [_revealDelay] more, so the first video frame is on the screen
+  // before the thumbnail goes away. Then the video starts to play.
+  bool _isReadyEventSeen = false;
+  bool _isRevealScheduled = false;
+  static const _revealDelay = Duration(milliseconds: 50);
   bool _isPlayerBuildLogged = false;
   final _isSeeking = ValueNotifier(false);
   late final VideoSeekController _seekController;
@@ -220,11 +225,12 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     if (status == AnimationStatus.completed) {
       if (_isRouteSettled) return;
       setState(() => _isRouteSettled = true);
-      if (_isReadyPending) {
-        _isReadyPending = false;
-        _isPlaybackReady.value = true;
-      }
-      unawaited(_syncPlayback());
+      unawaited(_maybeReveal());
+    } else if (status == AnimationStatus.forward) {
+      // The page was off stage in its first frame and reported "completed".
+      // Now the open transition starts: hold the video until it ends.
+      if (_isPlaybackReady.value) return;
+      setState(() => _isRouteSettled = false);
     } else if (status == AnimationStatus.reverse) {
       // The page closes: hide the player, the Hero shows the flight.
       _controller?.pause().ignore();
@@ -426,7 +432,11 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
                 // videos can blank one another"). The player now prepares
                 // when half of the page is visible and plays when all of it
                 // is visible.
+                // The player is created with its final size: a later change
+                // of the aspect ratio resizes the native view, which shows
+                // as a flash.
                 if (_filePath == null ||
+                    aspectRatio == null ||
                     !(_isPartlyVisible || _startDuringOpen)) {
                   return const SizedBox.shrink();
                 }
@@ -438,7 +448,10 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
                   );
                 }
                 return Opacity(
-                  opacity: isPlaybackReady && !_isRoutePopping ? 1 : 0,
+                  // Painted below the thumbnail before it is ready, so the
+                  // video texture has a frame when the thumbnail goes away.
+                  // Hidden while the Hero is in flight (it has no child then).
+                  opacity: _isRouteSettled && !_isRoutePopping ? 1 : 0,
                   child: Stack(
                     key: const ValueKey("video_ready"),
                     children: [
@@ -712,21 +725,35 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   }
 
   Future<void> _onPlaybackReady() async {
-    if (_isPlaybackReady.value || _isReadyPending) return;
+    if (_isPlaybackReady.value || _isReadyEventSeen) return;
+    _isReadyEventSeen = true;
     _logger.info(
       "Playback ready ${_openStopwatch.elapsedMilliseconds}ms after initState",
     );
     await _applyVolume();
     await _controller?.setPlaybackSpeed(widget.playbackSpeed.value);
-    await _syncPlayback();
     final durationInSeconds = durationToSeconds(duration) ?? 10;
     widget.onFinalFileLoad?.call(memoryDuration: durationInSeconds);
-    if (!mounted) return;
-    if (_isRouteSettled) {
-      _isPlaybackReady.value = true;
-    } else {
-      _isReadyPending = true;
+    await _maybeReveal();
+  }
+
+  Future<void> _maybeReveal() async {
+    if (!mounted ||
+        !_isReadyEventSeen ||
+        !_isRouteSettled ||
+        _isPlaybackReady.value ||
+        _isRevealScheduled) {
+      return;
     }
+    _isRevealScheduled = true;
+    await Future<void>.delayed(_revealDelay);
+    _isRevealScheduled = false;
+    if (!mounted || !_isRouteSettled || !_isReadyEventSeen) return;
+    _logger.info(
+      "Video shown ${_openStopwatch.elapsedMilliseconds}ms after initState",
+    );
+    _isPlaybackReady.value = true;
+    await _syncPlayback();
   }
 
   void _onPlaybackEnded() async {
@@ -754,6 +781,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     final controller = _controller;
     if (controller == null) return;
     if (widget.isActive &&
+        _isPlaybackReady.value &&
         _isRouteSettled &&
         !_isRoutePopping &&
         (_isCompletelyVisible || _startDuringOpen)) {
@@ -819,6 +847,7 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   void _setFilePathForNativePlayer(String url) {
     if (!mounted) return;
     _isPlaybackReady.value = false;
+    _isReadyEventSeen = false;
     setState(() {
       _filePath = url;
     });
