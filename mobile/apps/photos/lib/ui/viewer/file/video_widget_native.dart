@@ -78,6 +78,11 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   final _isPlaybackReady = ValueNotifier(false);
   bool _shouldClearCache = false;
   bool _isCompletelyVisible = false;
+  // Offline fork: the part of the page that must be visible before the
+  // player of a page that comes in with a swipe is created. Set it to 1 if
+  // two videos disturb each other during a swipe.
+  static const double _playerBuildFraction = 0.5;
+  bool _isPartlyVisible = false;
   // Offline fork: the controls stay hidden until the user taps the screen.
   final _showControls = ValueNotifier(false);
   // Offline fork: state of the route transition. The page that the user
@@ -108,9 +113,9 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     );
     super.initState();
     // Offline fork: the default interval of 500 ms delayed the start of each
-    // video. 250 ms is the length of the open transition of the viewer.
+    // video after a swipe.
     VisibilityDetectorController.instance.updateInterval = const Duration(
-      milliseconds: 250,
+      milliseconds: 50,
     );
     widget.playbackSpeed.addListener(_onPlaybackSpeedChanged);
     _seekController = VideoSeekController(
@@ -196,9 +201,18 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final dx = box.localToGlobal(Offset.zero).dx;
-    _logger.info("First frame: horizontal offset $dx");
+    // A new route with a Hero is off stage in its first frame, and its
+    // animation then reports "completed". The real state is known now.
+    final isRouteOpening =
+        _routeAnimation?.status == AnimationStatus.forward && !_isRoutePopping;
+    _logger.info(
+      "First frame: horizontal offset $dx, route opening: $isRouteOpening",
+    );
     if (dx.abs() < 1) {
-      setState(() => _startDuringOpen = true);
+      setState(() {
+        _startDuringOpen = true;
+        if (isRouteOpening) _isRouteSettled = false;
+      });
     }
   }
 
@@ -379,10 +393,14 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
     return VisibilityDetector(
       key: Key(widget.file.generatedID?.toString() ?? widget.file.tag),
       onVisibilityChanged: (info) {
-        if (info.visibleFraction == 1 && !_isCompletelyVisible && mounted) {
-          setState(() {
-            _isCompletelyVisible = true;
-          });
+        if (!mounted) return;
+        final fraction = info.visibleFraction;
+        if (fraction >= _playerBuildFraction && !_isPartlyVisible) {
+          setState(() => _isPartlyVisible = true);
+        }
+        if (fraction == 1 && !_isCompletelyVisible) {
+          setState(() => _isCompletelyVisible = true);
+          unawaited(_syncPlayback());
         }
       },
       child: GestureDetector(
@@ -404,10 +422,13 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
             ValueListenableBuilder(
               valueListenable: _isPlaybackReady,
               builder: (context, isPlaybackReady, _) {
-                // Two high-resolution portrait videos can blank one another.
-                // After a swipe, load only the completely visible one.
+                // Offline fork: after a swipe, upstream loaded only the
+                // completely visible video ("two high-resolution portrait
+                // videos can blank one another"). The player now prepares
+                // when half of the page is visible and plays when all of it
+                // is visible.
                 if (_filePath == null ||
-                    !(_isCompletelyVisible || _startDuringOpen)) {
+                    !(_isPartlyVisible || _startDuringOpen)) {
                   return const SizedBox.shrink();
                 }
                 if (!_isPlayerBuildLogged) {
@@ -733,7 +754,10 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
   Future<void> _syncPlayback() async {
     final controller = _controller;
     if (controller == null) return;
-    if (widget.isActive && _isRouteSettled && !_isRoutePopping) {
+    if (widget.isActive &&
+        _isRouteSettled &&
+        !_isRoutePopping &&
+        (_isCompletelyVisible || _startDuringOpen)) {
       await controller.play();
     } else {
       await controller.pause();
