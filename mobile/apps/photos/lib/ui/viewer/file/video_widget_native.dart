@@ -95,6 +95,11 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
       'initState for ${widget.file.generatedID} with tag ${widget.file.tag} and name ${widget.file.displayName}',
     );
     super.initState();
+    // Offline fork: the default interval of 500 ms delayed the start of each
+    // video. 250 ms is the length of the open transition of the viewer.
+    VisibilityDetectorController.instance.updateInterval = const Duration(
+      milliseconds: 250,
+    );
     widget.playbackSpeed.addListener(_onPlaybackSpeedChanged);
     _seekController = VideoSeekController(
       seek: (target) async {
@@ -338,9 +343,9 @@ class _VideoWidgetNativeState extends State<VideoWidgetNative>
             valueListenable: _isPlaybackReady,
             builder: (context, isPlaybackReady, _) {
               return AnimatedSwitcher(
-                duration: const Duration(milliseconds: 750),
-                switchOutCurve: Curves.easeOutExpo,
-                switchInCurve: Curves.easeInExpo,
+                // Offline fork: upstream used 750 ms with exponential curves,
+                // which hid a ready video for most of that time.
+                duration: const Duration(milliseconds: 120),
                 // Two high-resolution portrait videos can blank one another.
                 // Load only the completely visible one.
                 child: !_isCompletelyVisible || _filePath == null
