@@ -55,7 +55,18 @@ class _CustomScrollBarState extends State<CustomScrollBar> {
   @override
   void didUpdateWidget(covariant CustomScrollBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _init();
+    if (!identical(oldWidget.bottomPadding, widget.bottomPadding)) {
+      oldWidget.bottomPadding.removeListener(_computePositionToTitleMap);
+      widget.bottomPadding.addListener(_computePositionToTitleMap);
+    }
+    // Offline fork: upstream ran _init() on every rebuild of the gallery,
+    // for example on each open and close of the file viewer. The result
+    // depends only on these three inputs.
+    if (!identical(oldWidget.galleryGroups, widget.galleryGroups) ||
+        oldWidget.viewportHeight != widget.viewportHeight ||
+        oldWidget.topPadding != widget.topPadding) {
+      _init();
+    }
   }
 
   @override
@@ -76,6 +87,15 @@ class _CustomScrollBarState extends State<CustomScrollBar> {
     _showThumb = maxOffset > widget.viewportHeight * 3;
 
     if (!_showScrollbarDivisions) return;
+
+    // Offline fork: the height of a division label does not change; measure
+    // it once.
+    if (heightOfScrollbarDivider != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _computePositionToTitleMap();
+      });
+      return;
+    }
 
     getIntrinsicSizeOfWidget(
       const ScrollBarDivider(title: "Temp"),

@@ -184,6 +184,7 @@ class _Body extends StatefulWidget {
 
 class _BodyState extends State<_Body> {
   final _logger = Logger("DetailPageState");
+  String? _lastLoggedFileTag;
   bool _shouldDisableScroll = false;
   List<EnteFile>? _files;
   late PageController _pageController;
@@ -306,15 +307,19 @@ class _BodyState extends State<_Body> {
       });
       return const Scaffold(backgroundColor: Colors.black);
     }
-    _logger.info(
-      "Opening " +
-          selectedFile.toString() +
-          ". " +
-          (_selectedIndexNotifier.value + 1).toString() +
-          " / " +
-          _files!.length.toString() +
-          " files .",
-    );
+    // Offline fork: one line for each file, not one for each build.
+    if (_lastLoggedFileTag != selectedFile.tag) {
+      _lastLoggedFileTag = selectedFile.tag;
+      _logger.info(
+        "Opening " +
+            selectedFile.toString() +
+            ". " +
+            (_selectedIndexNotifier.value + 1).toString() +
+            " / " +
+            _files!.length.toString() +
+            " files .",
+      );
+    }
     return PopScope(
       canPop: !isGuestView,
       onPopInvokedWithResult: (didPop, _) async {

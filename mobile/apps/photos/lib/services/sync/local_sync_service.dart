@@ -10,7 +10,6 @@ import "package:photos/core/event_bus.dart";
 import "package:photos/core/user_config.dart";
 import "package:photos/db/common/conflict_algo.dart";
 import "package:photos/db/device_files_db.dart";
-import "package:photos/db/file_updation_db.dart";
 import "package:photos/db/files_db.dart";
 import "package:photos/events/backup_folders_updated_event.dart";
 import "package:photos/events/local_photos_updated_event.dart";
@@ -384,10 +383,8 @@ class LocalSyncService {
       );
       if (updatedFiles.isNotEmpty) {
         await _db.refreshModifiedLocalFiles(updatedFiles);
-        await FileUpdationDB.instance.insertMultiple(
-          updatedFiles.map((file) => file.localID!).toList(),
-          FileUpdationDB.modificationTimeUpdated,
-        );
+        // Offline fork: upstream also recorded these files in
+        // FileUpdationDB for the upload. Nothing reads that table here.
       }
     }
   }

@@ -19,7 +19,8 @@ class EnteApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     WorkmanagerDebug.setCurrent(EnteWorkmanagerDebugHandler())
-    ForegroundHeartbeat.install(this)
+    // Offline fork: no native heartbeat (one preference write each second).
+    // Its only reader was the background task, which the fork has removed.
     BackgroundManagerPlugin.install(this) {
       val prefs = getSharedPreferences(FLUTTER_SHARED_PREFERENCES, Context.MODE_PRIVATE)
       !prefs.getBoolean(INTERNAL_USER_DISABLED_KEY, false) &&

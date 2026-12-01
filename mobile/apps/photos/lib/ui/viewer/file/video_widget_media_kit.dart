@@ -54,7 +54,10 @@ class VideoWidgetMediaKit extends StatefulWidget {
 class _VideoWidgetMediaKitState extends State<VideoWidgetMediaKit>
     with WidgetsBindingObserver {
   final Logger _logger = Logger("VideoWidgetMediaKitNew");
-  late final player = Player();
+  late final player = (() {
+    MediaKit.ensureInitialized();
+    return Player();
+  })();
   VideoController? controller;
   bool _isAppInFG = true;
   late StreamSubscription<PauseVideoEvent> pauseVideoSubscription;

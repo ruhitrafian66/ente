@@ -48,6 +48,8 @@ class FileBottomBarState extends State<FileBottomBar> {
     _guestViewEventSubscription = Bus.instance.on<GuestViewEvent>().listen((
       event,
     ) {
+      // Offline fork: this event fires on every page change.
+      if (!mounted || isGuestView == event.isGuestView) return;
       setState(() {
         isGuestView = event.isGuestView;
       });

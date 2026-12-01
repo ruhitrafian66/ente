@@ -20,7 +20,6 @@ import "package:flutter_displaymode/flutter_displaymode.dart";
 import "package:intl/date_symbol_data_local.dart";
 import 'package:logging/logging.dart';
 import "package:media_extension/media_extension_action_types.dart";
-import "package:media_kit/media_kit.dart";
 import "package:package_info_plus/package_info_plus.dart";
 import 'package:path_provider/path_provider.dart';
 import 'package:photos/app.dart';
@@ -62,7 +61,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 final _logger = Logger("main");
 
 const kHeartBeatFrequency = Duration(seconds: 1);
-const kFGSyncFrequency = Duration(minutes: 5);
 const kFGHomeWidgetSyncFrequency = Duration(minutes: 15);
 const kBGTaskTimeout = Duration(seconds: 28);
 const kBGProcessingTaskTimeout = Duration(minutes: 4);
@@ -106,7 +104,8 @@ void main() async {
     });
   }
   await rive.RiveNative.init();
-  MediaKit.ensureInitialized();
+  // Offline fork: MediaKit is initialised at the first use of its player,
+  // not at each app start.
 
   final savedThemeMode = await AdaptiveTheme.getThemeMode();
   final initialMediaExtensionAction = Platform.isAndroid
@@ -171,7 +170,12 @@ Future<void> _runInForeground(
       unawaited(SemanticSearchService.instance.init());
       unawaited(MemoryLaneService.instance.init());
     });
-    unawaited(_scheduleFGSync('appStart in FG'));
+    // Offline fork: the first sync starts 4 s after the first frame, so its
+    // full MediaStore listing does not compete with the first thumbnails.
+    Future.delayed(
+      const Duration(seconds: 4),
+      () => unawaited(_scheduleFGSync('appStart in FG')),
+    );
   });
 }
 
@@ -349,14 +353,23 @@ Future<void> _init(bool isBackground, {String via = ''}) async {
     });
     if (!isBackground) _heartBeatOnInit(0);
     _logger.info("Initializing...  inBG =$isBackground via: $via $tlog");
-    await _ensureRustInitialized(
+    // Offline fork: these steps do not depend on each other; upstream ran
+    // them one after the other.
+    final intIdCacheFuture = OfflineFilesDB.instance.refreshIntIdCache();
+    final rustFuture = _ensureRustInitialized(
       via: isBackground ? 'background:$via' : 'foreground:$via',
     );
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
-    final PackageInfo packageInfo = await PackageInfo.fromPlatform();
-    await _logFGHeartBeatInfo(preferences);
-    _logger.info("_logFGHeartBeatInfo done $tlog");
-    unawaited(_scheduleHeartBeat(preferences, isBackground));
+    final preferencesFuture = SharedPreferences.getInstance();
+    final packageInfoFuture = PackageInfo.fromPlatform();
+    await rustFuture;
+    final SharedPreferences preferences = await preferencesFuture;
+    final PackageInfo packageInfo = await packageInfoFuture;
+    _logger.info("Rust, preferences and package info done $tlog");
+    // Offline fork: the heartbeat is written only in a background process.
+    // Its only reader was the background task, which the fork has removed.
+    if (isBackground) {
+      unawaited(_scheduleHeartBeat(preferences, isBackground));
+    }
     NotificationService.instance.init(preferences);
     if (isBackground) {
       await NotificationService.instance.initializeForBackground();
@@ -373,7 +386,7 @@ Future<void> _init(bool isBackground, {String via = ''}) async {
     ServiceLocator.instance.init(preferences, packageInfo);
 
     // Offline fork: warm the offline int-ID cache before any service reads it.
-    await OfflineFilesDB.instance.refreshIntIdCache();
+    await intIdCacheFuture;
 
     if (!isBackground) {
       await localSettings.migrateGalleryLayoutPreferences();
@@ -415,12 +428,17 @@ Future<void> _init(bool isBackground, {String via = ''}) async {
 
     _logger.info("HomeWidget done $tlog");
     unawaited(MLService.instance.init());
-    try {
-      await PersonService.instance.refreshPersonCache();
-    } catch (e, s) {
-      PersonService.instance.clearCache();
-      _logger.severe("Person cache warm-up failed", e, s);
-    }
+    // Offline fork: not awaited, so the first frame does not wait for it.
+    // Readers of the persons share the same future.
+    unawaited(
+      PersonService.instance.refreshPersonCache().then<void>(
+        (_) {},
+        onError: (Object e, StackTrace s) {
+          PersonService.instance.clearCache();
+          _logger.severe("Person cache warm-up failed", e, s);
+        },
+      ),
+    );
     unawaited(removeRewind2025Leftovers(preferences));
     if (!isBackground) rewindService.scheduleRefresh();
     logLocalSettings();
@@ -573,24 +591,6 @@ Future<void> _scheduleFGSync(String caller) async {
   } else {
     await _sync(caller);
   }
-  Future.delayed(kFGSyncFrequency, () async {
-    unawaited(_scheduleFGSync('fgSyncCron'));
-  });
-}
-
-Future<void> _logFGHeartBeatInfo(SharedPreferences prefs) async {
-  await prefs.reload();
-  final threshold =
-      DateTime.now().microsecondsSinceEpoch - kEngineDeathTimeoutInMicroseconds;
-  final lastDartBeatTime = prefs.getInt(kLastFGTaskHeartBeatTime) ?? 0;
-  final lastNativeBeatTime = prefs.getInt(kLastNativeFGTaskHeartBeatTime) ?? 0;
-  String describe(int beatTime) => beatTime == 0
-      ? 'never'
-      : DateTime.fromMicrosecondsSinceEpoch(beatTime).toString();
-  _logger.info(
-    'dartFGBeatFresh: ${lastDartBeatTime > threshold}, '
-    'nativeFGBeatFresh: ${lastNativeBeatTime > threshold}, '
-    'last Dart beat: ${describe(lastDartBeatTime)}, '
-    'last native beat: ${describe(lastNativeBeatTime)}',
-  );
+  // Offline fork: no sync timer. Upstream ran a sync every 5 minutes. A
+  // MediaStore change notification and each resume of the app start one.
 }

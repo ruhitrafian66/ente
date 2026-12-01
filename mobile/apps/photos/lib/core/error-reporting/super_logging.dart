@@ -231,9 +231,19 @@ class SuperLogging {
       return;
     }
     isFlushing = true;
-    final entry = fileQueueEntries.removeFirst();
-    await logFile!.writeAsString(entry, mode: FileMode.append, flush: true);
-    isFlushing = false;
+    // Offline fork: all queued lines in one write, and no fsync. Upstream
+    // made one open, append and fsync for each line. Without the fsync the
+    // lines still reach the file when the app crashes; only a loss of power
+    // can lose the last lines.
+    final buffer = StringBuffer();
+    while (fileQueueEntries.isNotEmpty) {
+      buffer.write(fileQueueEntries.removeFirst());
+    }
+    try {
+      await logFile!.writeAsString(buffer.toString(), mode: FileMode.append);
+    } finally {
+      isFlushing = false;
+    }
     if (fileQueueEntries.isNotEmpty) {
       flushQueue();
     }

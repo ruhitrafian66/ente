@@ -61,7 +61,10 @@ class _ZoomableLiveImageNewState extends State<ZoomableLiveImageNew>
   bool _isVideoFrameReady = true;
   Future<MotionPhotoAvailability>? _videoLoad;
 
-  late final _player = Player();
+  late final _player = (() {
+    MediaKit.ensureInitialized();
+    return Player();
+  })();
   VideoController? _videoController;
 
   bool isGuestView = false;
@@ -82,6 +85,8 @@ class _ZoomableLiveImageNewState extends State<ZoomableLiveImageNew>
     _guestViewEventSubscription = Bus.instance.on<GuestViewEvent>().listen((
       event,
     ) {
+      // Offline fork: this event fires on every page change.
+      if (!mounted || isGuestView == event.isGuestView) return;
       setState(() {
         isGuestView = event.isGuestView;
       });

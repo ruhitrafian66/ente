@@ -7,7 +7,6 @@ import "package:ente_background_manager/ente_background_manager.dart";
 import "package:ente_photos_platform/ente_photos_platform.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:flutter/foundation.dart";
-import "package:flutter/widgets.dart" show AppLifecycleState, WidgetsBinding;
 import "package:logging/logging.dart";
 import "package:permission_handler/permission_handler.dart";
 import "package:photos/main.dart";
@@ -32,7 +31,6 @@ class BackgroundTasks {
       if (reason != BackgroundStopReason.system) reason.name,
   };
   static Future<void> _configuration = Future.value();
-  static bool? _configuredNative;
 
   static Future<void> configure() {
     final next = _configuration.then((_) => _configure());
@@ -42,54 +40,23 @@ class BackgroundTasks {
     return next;
   }
 
+  // Offline fork (owner's decision, 2026-12-01): no background tasks.
+  // Upstream started a full Flutter engine every 15 minutes (and every 2
+  // hours while charging) to sync and to index. The fork has no server, and
+  // the app does this work when it is open. This cancels the schedules that
+  // an earlier build registered, once in each process.
+  static bool _retiredInThisProcess = false;
+
   static Future<void> _configure() async {
-    final useNative = await nativeEnabled(
-      await SharedPreferences.getInstance(),
-    );
-    var shouldRetireLegacySchedules = false;
+    if (_retiredInThisProcess) return;
     try {
-      if (!useNative) {
-        if (_configuredNative != false) {
-          try {
-            await _configureNative(enabled: false);
-          } catch (error, stack) {
-            _logger.warning(
-              "Failed to disable native scheduling",
-              error,
-              stack,
-            );
-          }
-          await BgTaskUtils.configureWorkmanager();
-          _configuredNative = false;
-        } else if (Platform.isIOS) {
-          await BgTaskUtils.ensureIOSProcessingTaskScheduled();
-        }
-      } else {
-        if (Platform.isIOS) await retireLegacySchedules();
-        await _configureNative(enabled: true);
-        _configuredNative = true;
-        shouldRetireLegacySchedules = Platform.isAndroid;
-      }
-    } finally {
-      if (!isProcessBg &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        await BackgroundManager.stopActiveRun();
-        final acquired = await ProcessLockClient.instance.tryAcquire(
-          name: "background_process",
-          origin: "fg",
-          operation: "backgroundRecovery",
-        );
-        if (acquired) {
-          try {
-            if (shouldRetireLegacySchedules) await retireLegacySchedules();
-          } finally {
-            await ProcessLockClient.instance.release(
-              name: "background_process",
-            );
-          }
-        }
-      }
+      await _configureNative(enabled: false);
+    } catch (error, stack) {
+      _logger.warning("Failed to disable native scheduling", error, stack);
     }
+    await retireLegacySchedules();
+    _retiredInThisProcess = true;
+    _logger.info("Background tasks cancelled");
   }
 
   static Future<void> _configureNative({required bool enabled}) async {
