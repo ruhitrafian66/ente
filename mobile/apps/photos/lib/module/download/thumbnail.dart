@@ -46,13 +46,20 @@ Future<Uint8List> compressThumbnailToSizeLimit(
   return result;
 }
 
-Future<Uint8List?> getThumbnail(EnteFile file) async {
+Future<Uint8List?> getThumbnail(
+  EnteFile file, {
+  bool cacheInMemory = true,
+}) async {
   if (file.isRemoteOnlyFile) {
     // Offline fork: there is no server. A file without a device copy only has
     // a thumbnail when one is already in the disk cache.
     return _readCachedThumbnailIfPresent(cachedThumbnailPath(file), file);
   } else {
-    return getThumbnailFromLocal(file, size: thumbnailLargeSize);
+    return getThumbnailFromLocal(
+      file,
+      size: thumbnailLargeSize,
+      cacheInMemory: cacheInMemory,
+    );
   }
 }
 
@@ -64,13 +71,18 @@ void preloadThumbnail(EnteFile file) {
 }
 
 // cachedThumbnailPath requires an uploaded file ID.
-Future<File?> getThumbnailForUploadedFile(EnteFile file) async {
+// Offline fork: [cacheInMemory] false keeps the result out of the thumbnail
+// cache of the UI (ML indexing reads each file once).
+Future<File?> getThumbnailForUploadedFile(
+  EnteFile file, {
+  bool cacheInMemory = true,
+}) async {
   final cachedThumbnail = cachedThumbnailPath(file);
   if (await cachedThumbnail.exists()) {
     _logger.info("Thumbnail already exists for ${file.uploadedFileID}");
     return cachedThumbnail;
   }
-  final thumbnail = await getThumbnail(file);
+  final thumbnail = await getThumbnail(file, cacheInMemory: cacheInMemory);
   if (thumbnail != null) {
     // getThumbnail may have already written this path.
     if (!await cachedThumbnail.exists()) {
@@ -97,10 +109,19 @@ Future<Uint8List?> getThumbnailFromLocal(
   EnteFile file, {
   int size = thumbnailSmallSize,
   int quality = thumbnailQuality,
+  bool cacheInMemory = true,
 }) async {
   final lruCachedThumbnail = ThumbnailInMemoryLruCache.get(file, size);
   if (lruCachedThumbnail != null) {
     return lruCachedThumbnail;
+  }
+  // Offline fork: a larger thumbnail that is in memory serves a request for
+  // the small size (viewer preload, filmstrip) with no plugin call.
+  if (size == thumbnailSmallSize) {
+    final larger = ThumbnailInMemoryLruCache.get(file, thumbnailLargeSize);
+    if (larger != null) {
+      return larger;
+    }
   }
   if (file.isUploaded) {
     final cachedThumbnail = cachedThumbnailPath(file);
@@ -122,6 +143,26 @@ Future<Uint8List?> getThumbnailFromLocal(
       return data;
     });
   } else {
+    // Offline fork: one plugin call, not three (asset, exists, thumbnail).
+    // The old sequence runs only when the short way gives no data, so a
+    // missing file still returns null as before.
+    final localAsset = localAssetEntity(file);
+    if (localAsset != null) {
+      try {
+        final data = await localAsset.thumbnailDataWithSize(
+          ThumbnailSize(size, size),
+          quality: quality,
+        );
+        if (data != null) {
+          if (cacheInMemory) {
+            ThumbnailInMemoryLruCache.put(file, data, size);
+          }
+          return data;
+        }
+      } catch (_) {
+        // Fall through to the old sequence.
+      }
+    }
     return file.getAsset.then((asset) async {
       // asset.exists may return false for files in the android device trash
       if (asset == null || !(await asset.exists || file.isDeviceTrash)) {
@@ -130,7 +171,9 @@ Future<Uint8List?> getThumbnailFromLocal(
       return asset
           .thumbnailDataWithSize(ThumbnailSize(size, size), quality: quality)
           .then((data) {
-            ThumbnailInMemoryLruCache.put(file, data, size);
+            if (cacheInMemory) {
+              ThumbnailInMemoryLruCache.put(file, data, size);
+            }
             return data;
           });
     });

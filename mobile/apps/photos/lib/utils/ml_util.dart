@@ -223,7 +223,7 @@ Future<String> getImagePathForML(EnteFile enteFile) async {
   final bool isVideo = enteFile.fileType == FileType.video;
   if (isVideo) {
     try {
-      file = await getThumbnailForUploadedFile(enteFile);
+      file = await getThumbnailForUploadedFile(enteFile, cacheInMemory: false);
     } on PlatformException catch (e, s) {
       _logger.severe(
         "Could not get thumbnail for $enteFile due to PlatformException",

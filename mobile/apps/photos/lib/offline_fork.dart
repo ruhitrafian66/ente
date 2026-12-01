@@ -72,6 +72,11 @@ const Duration kOfflineMlIndexingIsolateIdleTimeout = Duration(minutes: 10);
 /// Files fetched per ML indexing chunk on Android. Upstream: 10.
 const int kOfflineFileDownloadMlLimit = 24;
 
+/// Files of a chunk that are in work at one time (file fetch, then analysis).
+/// The analysis takes one file at a time, so a larger number only fills the
+/// thread pool of the photo plugin with fetches. Upstream: the whole chunk.
+const int kOfflineMlFilesInFlight = 3;
+
 /// Set with `--dart-define=OFFLINE_FORK_LOGCAT=true` to print the app log to
 /// the console (logcat) in release builds. Off by default.
 const bool kOfflineLogToConsole = bool.fromEnvironment("OFFLINE_FORK_LOGCAT");

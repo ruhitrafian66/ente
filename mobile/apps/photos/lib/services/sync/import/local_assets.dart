@@ -77,12 +77,21 @@ getDeviceFolderWithCountAndCoverID() async {
       asc: false,
     ),
   );
-  for (AssetPathEntity pathEntity in pathEntities) {
-    final latestEntity = await pathEntity.getAssetListPaged(page: 0, size: 1);
-    final String localCoverID = latestEntity.isEmpty
-        ? ''
-        : latestEntity.first.id;
-    result.add(Tuple2(pathEntity, localCoverID));
+  // Offline fork: 4 folders at a time (upstream one after the other). The
+  // number stays below the 8 threads of the photo plugin.
+  const batchSize = 4;
+  for (var i = 0; i < pathEntities.length; i += batchSize) {
+    final batch = pathEntities.skip(i).take(batchSize).toList();
+    final covers = await Future.wait(
+      batch.map((pathEntity) => pathEntity.getAssetListPaged(page: 0, size: 1)),
+    );
+    for (var j = 0; j < batch.length; j++) {
+      final latestEntity = covers[j];
+      final String localCoverID = latestEntity.isEmpty
+          ? ''
+          : latestEntity.first.id;
+      result.add(Tuple2(batch[j], localCoverID));
+    }
   }
   return result;
 }

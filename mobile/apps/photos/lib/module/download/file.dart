@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:motionphoto/motionphoto.dart';
 import 'package:path/path.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:photos/core/cache/image_cache.dart';
 import 'package:photos/core/configuration.dart';
 import 'package:photos/core/constants.dart';
@@ -118,11 +119,58 @@ Future<File?> _getLocalDiskFile(
     return await Motionphoto.getLivePhotoFile(file.localID!);
   }
 
+  // Offline fork: one plugin call. All photo_manager calls share one pool of
+  // 8 threads with the thumbnail decodes, so each call can wait for a long
+  // time. The old sequence (asset, exists, file) runs only when the short
+  // way gives no file, so a missing file is still found reliably.
+  final localAsset = localAssetEntity(file);
+  if (localAsset != null) {
+    try {
+      final diskFile = isOrigin
+          ? await localAsset.originFile
+          : await localAsset.file;
+      if (diskFile != null && await diskFile.exists()) {
+        return diskFile;
+      }
+    } catch (_) {
+      // Fall through to the old sequence.
+    }
+  }
   final asset = await file.getAsset;
   if (asset == null || !(await asset.exists)) {
     return null;
   }
   return isOrigin ? await asset.originFile : await asset.file;
+}
+
+/// Offline fork: the photo_manager entity of a device file, built from the
+/// fields the app already has. `AssetEntity.fromId` costs one plugin call and
+/// one MediaStore query, and the plugin looks the asset up again in each later
+/// call, so that first call gives nothing.
+///
+/// Null for a file with no device ID, a file in the device trash, and a type
+/// that is not an image or a video: the callers then use the old sequence.
+AssetEntity? localAssetEntity(EnteFile file) {
+  final localID = file.localID;
+  if (localID == null || file.isDeviceTrash || file.isSharedMediaToAppSandbox) {
+    return null;
+  }
+  final int typeInt;
+  switch (file.fileType) {
+    case FileType.image:
+    case FileType.livePhoto:
+      typeInt = 1;
+    case FileType.video:
+      typeInt = 2;
+    default:
+      return null;
+  }
+  return AssetEntity(
+    id: localID,
+    typeInt: typeInt,
+    width: file.width,
+    height: file.height,
+  );
 }
 
 String getSharedMediaFilePath(EnteFile file) {

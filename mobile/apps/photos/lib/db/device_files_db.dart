@@ -220,14 +220,31 @@ extension DeviceFiles on FilesDB {
     try {
       final db = await sqliteAsyncDB;
       final Set<String> existingPathIds = await getDevicePathIDs();
-      for (Tuple2<AssetPathEntity, String> tup in devicePathInfo) {
-        final AssetPathEntity pathEntity = tup.item1;
-        final assetCount = await pathEntity.assetCountAsync;
-        final String localID = tup.item2;
-        final int modifiedAt =
-            pathEntity.lastModified?.microsecondsSinceEpoch ?? 0;
-        final updatedRows = await db.execute(
-          '''
+      // Offline fork: read the counts 4 folders at a time, then write all
+      // rows in one transaction (upstream: one plugin call and one write
+      // transaction per folder, one after the other).
+      const batchSize = 4;
+      final assetCounts = <int>[];
+      for (var i = 0; i < devicePathInfo.length; i += batchSize) {
+        assetCounts.addAll(
+          await Future.wait(
+            devicePathInfo
+                .skip(i)
+                .take(batchSize)
+                .map((tup) => tup.item1.assetCountAsync),
+          ),
+        );
+      }
+      await db.writeTransaction((tx) async {
+        for (var index = 0; index < devicePathInfo.length; index++) {
+          final tup = devicePathInfo[index];
+          final AssetPathEntity pathEntity = tup.item1;
+          final assetCount = assetCounts[index];
+          final String localID = tup.item2;
+          final int modifiedAt =
+              pathEntity.lastModified?.microsecondsSinceEpoch ?? 0;
+          final updatedRows = await tx.execute(
+            '''
             INSERT INTO device_collections (id, name, count, cover_id, modified_at, should_backup)
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
@@ -241,22 +258,23 @@ extension DeviceFiles on FilesDB {
               OR device_collections.modified_at IS NOT excluded.modified_at
             RETURNING id;
           ''',
-          [
-            pathEntity.id,
-            pathEntity.name,
-            assetCount,
-            localID,
-            modifiedAt,
-            shouldBackup ? _sqlBoolTrue : _sqlBoolFalse,
-          ],
-        );
-        if (updatedRows.isNotEmpty) {
-          _logger.info(
-            "Updated ${updatedRows.length} rows for ${pathEntity.name}",
+            [
+              pathEntity.id,
+              pathEntity.name,
+              assetCount,
+              localID,
+              modifiedAt,
+              shouldBackup ? _sqlBoolTrue : _sqlBoolFalse,
+            ],
           );
-          hasUpdated = true;
+          if (updatedRows.isNotEmpty) {
+            _logger.info(
+              "Updated ${updatedRows.length} rows for ${pathEntity.name}",
+            );
+            hasUpdated = true;
+          }
         }
-      }
+      });
       existingPathIds.removeAll(devicePathInfo.map((e) => e.item1.id).toSet());
       if (existingPathIds.isNotEmpty) {
         _logger.info(

@@ -120,8 +120,11 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
   static final TaskQueue<String> smallLocalThumbnailQueue = _initSmallQueue();
   static final TaskQueue<String> largeLocalThumbnailQueue = _initLargeQueue();
 
+  // Offline fork: 4 + 3 jobs (upstream 15 + 5). The photo_manager plugin has
+  // one pool of 8 threads for all its calls; more jobs than threads only
+  // makes every other plugin call wait.
   static TaskQueue<String> _initSmallQueue() {
-    const maxConcurrent = 15;
+    const maxConcurrent = 4;
     const timeoutSeconds = 60;
     const maxSize = 200;
 
@@ -138,7 +141,7 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
   }
 
   static TaskQueue<String> _initLargeQueue() {
-    const maxConcurrent = 5;
+    const maxConcurrent = 3;
     const timeoutSeconds = 60;
     const maxSize = 200;
 
@@ -415,6 +418,20 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
         completer.completeError(e);
       }
     });
+
+    // Offline fork: when the same ID was in the queue already, the queue
+    // drops this task and returns the future of the first one. Then nothing
+    // completes this completer. The first task has put its result in the
+    // memory cache, so this call returns without a plugin request.
+    if (!completer.isCompleted) {
+      try {
+        completer.complete(
+          await getThumbnailFromLocal(widget.file, size: widget.thumbnailSize),
+        );
+      } catch (e) {
+        if (!completer.isCompleted) completer.completeError(e);
+      }
+    }
 
     return completer.future;
   }

@@ -527,16 +527,28 @@ class MLService {
           }
         }
         final futures = <Future<bool>>[];
+        final inFlight = <Future<void>>{};
         final instructions = maxFilesToIndex == null
             ? chunk
             : chunk.take(maxFilesToIndex - fileAttemptCount);
         for (final instruction in instructions) {
+          // Offline fork: a few files in work at one time, not the whole
+          // chunk (see kOfflineMlFilesInFlight).
+          while (inFlight.length >= kOfflineMlFilesInFlight) {
+            await Future.any(inFlight);
+          }
           if (control.stopRequested) {
             _logRunStopped(control, "between indexing instructions");
             stopRun = true;
             break;
           }
-          futures.add(_processImage(instruction));
+          final future = _processImage(instruction);
+          futures.add(future);
+          late final Future<void> settled;
+          settled = future
+              .then<void>((_) {}, onError: (Object _) {})
+              .whenComplete(() => inFlight.remove(settled));
+          inFlight.add(settled);
         }
         fileAttemptCount += futures.length;
         // Drain: work that was already started must complete (and commit)
