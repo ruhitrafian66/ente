@@ -11,6 +11,7 @@ import "package:ente_strings/ente_strings.dart";
 import 'package:extended_image/extended_image.dart';
 import "package:flutter/foundation.dart";
 import 'package:flutter/material.dart';
+import "package:flutter/scheduler.dart";
 import 'package:flutter/services.dart';
 import "package:flutter_svg/flutter_svg.dart";
 import 'package:logging/logging.dart';
@@ -209,6 +210,7 @@ class _BodyState extends State<_Body> {
     super.initState();
     _files = widget.config.files;
     _rebuildFileIndex();
+    _logSlowFramesAfterOpen();
 
     final configuredIndex = widget.config.selectedIndex;
     final selectedIndex = _fileAt(configuredIndex) == null
@@ -690,12 +692,44 @@ class _BodyState extends State<_Body> {
       final files = _files;
       if (!mounted || files == null) return;
       final selected = _selectedIndexNotifier.value;
-      for (final i in [selected + 1, selected - 1]) {
-        if (i >= 0 && i < files.length) {
-          preloadFullImage(files[i], context).ignore();
+      _preloadNeighbours(files, selected).ignore();
+    });
+  }
+
+  // One decode at a time: decodes that run together slow each other and
+  // the decode of the open page (device log, 2026-12-02).
+  Future<void> _preloadNeighbours(List<EnteFile> files, int selected) async {
+    for (final i in [selected + 1, selected - 1]) {
+      if (!mounted || _selectedIndexNotifier.value != selected) return;
+      if (i >= 0 && i < files.length) {
+        await preloadFullImage(files[i], context);
+      }
+    }
+  }
+
+  // Offline fork: finds the cause of a stutter at the open of the viewer.
+  // Logs each frame of the first 1.5 s that took more than 20 ms.
+  void _logSlowFramesAfterOpen() {
+    final opened = DateTime.now();
+    late final TimingsCallback callback;
+    callback = (List<FrameTiming> timings) {
+      final sinceOpen = DateTime.now().difference(opened).inMilliseconds;
+      for (final timing in timings) {
+        final build = timing.buildDuration.inMilliseconds;
+        final raster = timing.rasterDuration.inMilliseconds;
+        if (build > 20 || raster > 20) {
+          _logger.info(
+            "Slow frame in the first ${sinceOpen}ms after open: build "
+            "${build}ms, raster ${raster}ms, total "
+            "${timing.totalSpan.inMilliseconds}ms",
+          );
         }
       }
-    });
+      if (sinceOpen > 1500) {
+        SchedulerBinding.instance.removeTimingsCallback(callback);
+      }
+    };
+    SchedulerBinding.instance.addTimingsCallback(callback);
   }
 
   void _runSelectedFileSideEffects(EnteFile file) {

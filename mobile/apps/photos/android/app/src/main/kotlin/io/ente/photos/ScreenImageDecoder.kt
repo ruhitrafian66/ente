@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  * took 0.5 to 0.8 s for a HEIC on the target phone. The viewer shows this
  * picture first and decodes the full file only when the user zooms.
  *
- * A HEIF file goes to the Samsung system decoder first (the technique of
+ * A HEIF or JPEG file goes to the Samsung system decoder first (the technique of
  * Samsung Gallery), then to the Android decoder.
  */
 class ScreenImageDecoder : MethodChannel.MethodCallHandler {
@@ -85,8 +85,13 @@ class ScreenImageDecoder : MethodChannel.MethodCallHandler {
      * uses (`SemHEIFCodec.decodeFile`). Null when the class is not there, the
      * call is refused, or the orientation of the result is not certain.
      */
-    private fun decodeWithSamsung(path: String, header: HeaderOnly, sample: Int): Bitmap? {
-        val method = samsungDecodeFile ?: return null
+    private fun decodeWithSamsung(
+        method: Method?,
+        path: String,
+        header: HeaderOnly,
+        sample: Int,
+    ): Bitmap? {
+        if (method == null) return null
         val options = BitmapFactory.Options()
         options.inSampleSize = sample
         options.inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -155,9 +160,15 @@ class ScreenImageDecoder : MethodChannel.MethodCallHandler {
         var decoder = "android"
         var note = ""
         var bitmap: Bitmap? = null
-        if (header != null && header.mimeType == "image/heif") {
+        val samsungMethod =
+            when (header?.mimeType) {
+                "image/heif" -> samsungHeifDecodeFile
+                "image/jpeg" -> samsungJpegDecodeFile
+                else -> null
+            }
+        if (header != null && samsungMethod != null) {
             samsungNote = ""
-            bitmap = decodeWithSamsung(path, header, sample)
+            bitmap = decodeWithSamsung(samsungMethod, path, header, sample)
             note = samsungNote
             if (bitmap != null) decoder = "samsung"
         }
@@ -194,14 +205,24 @@ class ScreenImageDecoder : MethodChannel.MethodCallHandler {
         get() = samsungNoteLocal.get() ?: ""
         set(value) = samsungNoteLocal.set(value)
 
-    private val samsungDecodeFile: Method? by lazy {
+    private fun samsungMethod(className: String): Method? =
         try {
-            Class.forName("com.samsung.android.media.SemHEIFCodec")
+            Class.forName(className)
                 .getMethod("decodeFile", String::class.java, BitmapFactory.Options::class.java)
         } catch (e: Throwable) {
-            Log.w("ScreenImageDecoder", "Samsung HEIF decoder not available: $e")
+            Log.w("ScreenImageDecoder", "$className not available: $e")
             null
         }
+
+    // Measured on the target phone: 12 MP HEIC at sample 2 in 107 ms (median),
+    // against about 200 ms with the Android decoder.
+    private val samsungHeifDecodeFile: Method? by lazy {
+        samsungMethod("com.samsung.android.media.SemHEIFCodec")
+    }
+
+    // The JPEG decoder that Samsung Gallery uses (Quram codec).
+    private val samsungJpegDecodeFile: Method? by lazy {
+        samsungMethod("com.samsung.android.media.SemBitmapFactory")
     }
 
     companion object {
