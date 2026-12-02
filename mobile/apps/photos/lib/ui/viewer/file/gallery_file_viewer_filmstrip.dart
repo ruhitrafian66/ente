@@ -6,6 +6,7 @@ import "package:ente_components/hugeicons.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
+import "package:logging/logging.dart";
 import "package:photos/core/constants.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/models/file/file_type.dart";
@@ -215,8 +216,11 @@ class _GalleryFilmstripPreviewImageState
   static const _settleTime = Duration(milliseconds: 60);
   static const _maxSide = 2048;
 
+  static final _logger = Logger("FilmstripPreview");
+
   Timer? _timer;
   ImageProvider? _sharp;
+  bool _hasFull = false;
 
   @override
   void didChangeDependencies() {
@@ -230,29 +234,52 @@ class _GalleryFilmstripPreviewImageState
     _timer = Timer(_settleTime, () => _load(side));
   }
 
+  bool get _isHeic {
+    final name = widget.file.displayName.toLowerCase();
+    return name.endsWith(".heic") || name.endsWith(".heif");
+  }
+
   Future<void> _load(int side) async {
+    final watch = Stopwatch()..start();
+    // The engine needs 0.7 to 0.8 s for a 12 MP HEIC (device log). For these
+    // files the screen-size picture of the photo plugin starts at the same
+    // time and shows until the full image is ready.
+    final isHeic = _isHeic;
+    if (isHeic) unawaited(_loadScreenSize(side, watch));
     try {
       // The full image, as the viewer page shows it: the page then finds it
       // decoded when the finger lifts.
       final full = await preloadFullImage(widget.file, context);
       if (!mounted) return;
       if (full != null) {
+        _hasFull = true;
         setState(() => _sharp = full);
+        _logger.info("Full image after ${watch.elapsedMilliseconds}ms");
         return;
       }
-      // A video, a very large image or a file that needs a conversion: a
-      // screen-size picture from the photo plugin.
+    } catch (_) {
+      // The screen-size picture is the fallback.
+    }
+    // A video, a very large image or a file that needs a conversion.
+    if (!isHeic) await _loadScreenSize(side, watch);
+  }
+
+  Future<void> _loadScreenSize(int side, Stopwatch watch) async {
+    try {
       final data = await getThumbnailFromLocal(
         widget.file,
         size: side,
         quality: 90,
         cacheInMemory: false,
       );
-      if (data == null || !mounted) return;
+      if (data == null || !mounted || _hasFull) return;
       final provider = MemoryImage(data);
       await precacheImage(provider, context);
-      if (!mounted) return;
+      if (!mounted || _hasFull) return;
       setState(() => _sharp = provider);
+      _logger.info(
+        "Screen-size picture ($side px) after ${watch.elapsedMilliseconds}ms",
+      );
     } catch (_) {
       // The thumbnail stays.
     }
