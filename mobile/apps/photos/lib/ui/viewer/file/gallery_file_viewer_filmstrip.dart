@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:math";
 
 import "package:ente_components/ente_components.dart" show fillDarkDark;
@@ -8,6 +9,7 @@ import "package:flutter/material.dart";
 import "package:photos/core/constants.dart";
 import "package:photos/models/file/file.dart";
 import "package:photos/models/file/file_type.dart";
+import "package:photos/module/download/thumbnail.dart";
 import "package:photos/theme/colors.dart" show strokeFaintDark;
 import "package:photos/ui/viewer/file/file_viewer_filmstrip.dart";
 import "package:photos/ui/viewer/file/file_viewer_filmstrip_event.dart";
@@ -70,7 +72,7 @@ class GalleryFileViewerFilmstripPreviewLayer extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            _GalleryFilmstripThumbnail(file: file, fit: BoxFit.contain),
+            _GalleryFilmstripPreviewImage(key: ObjectKey(file), file: file),
             if (file.fileType == FileType.video)
               Center(
                 child: Container(
@@ -190,6 +192,76 @@ class _GalleryFilmstripThumbnail extends StatelessWidget {
       shouldShowVideoOverlayIcon: false,
       shouldShowLivePhotoOverlay: false,
       fit: fit,
+    );
+  }
+}
+
+/// Offline fork: the full-screen picture that shows while the finger moves on
+/// the filmstrip. The 256 px thumbnail shows at once. When the same file
+/// stays in the centre for a short time, a screen-size picture replaces it.
+class _GalleryFilmstripPreviewImage extends StatefulWidget {
+  final EnteFile file;
+
+  const _GalleryFilmstripPreviewImage({required this.file, super.key});
+
+  @override
+  State<_GalleryFilmstripPreviewImage> createState() =>
+      _GalleryFilmstripPreviewImageState();
+}
+
+class _GalleryFilmstripPreviewImageState
+    extends State<_GalleryFilmstripPreviewImage> {
+  static const _settleTime = Duration(milliseconds: 60);
+  static const _maxSide = 2048;
+
+  Timer? _timer;
+  ImageProvider? _sharp;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_timer != null) return;
+    final mediaQuery = MediaQuery.of(context);
+    final side = min(
+      _maxSide,
+      (mediaQuery.size.longestSide * mediaQuery.devicePixelRatio).round(),
+    );
+    _timer = Timer(_settleTime, () => _load(side));
+  }
+
+  Future<void> _load(int side) async {
+    try {
+      final data = await getThumbnailFromLocal(
+        widget.file,
+        size: side,
+        quality: 90,
+        cacheInMemory: false,
+      );
+      if (data == null || !mounted) return;
+      final provider = MemoryImage(data);
+      await precacheImage(provider, context);
+      if (!mounted) return;
+      setState(() => _sharp = provider);
+    } catch (_) {
+      // The thumbnail stays.
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _GalleryFilmstripThumbnail(file: widget.file, fit: BoxFit.contain),
+        if (_sharp != null)
+          Image(image: _sharp!, fit: BoxFit.contain, gaplessPlayback: true),
+      ],
     );
   }
 }
