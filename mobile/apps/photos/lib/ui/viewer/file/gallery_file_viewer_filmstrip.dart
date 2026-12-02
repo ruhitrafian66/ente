@@ -14,6 +14,7 @@ import "package:photos/theme/colors.dart" show strokeFaintDark;
 import "package:photos/ui/viewer/file/file_viewer_filmstrip.dart";
 import "package:photos/ui/viewer/file/file_viewer_filmstrip_event.dart";
 import "package:photos/ui/viewer/file/file_viewer_filmstrip_preview_layer.dart";
+import "package:photos/ui/viewer/file/full_image_preload.dart";
 import "package:photos/ui/viewer/file/thumbnail_widget.dart";
 
 @immutable
@@ -231,6 +232,16 @@ class _GalleryFilmstripPreviewImageState
 
   Future<void> _load(int side) async {
     try {
+      // The full image, as the viewer page shows it: the page then finds it
+      // decoded when the finger lifts.
+      final full = await preloadFullImage(widget.file, context);
+      if (!mounted) return;
+      if (full != null) {
+        setState(() => _sharp = full);
+        return;
+      }
+      // A video, a very large image or a file that needs a conversion: a
+      // screen-size picture from the photo plugin.
       final data = await getThumbnailFromLocal(
         widget.file,
         size: side,

@@ -18,12 +18,12 @@ import "package:photos/models/file/extensions/file_props.dart";
 import 'package:photos/models/file/file.dart';
 import 'package:photos/module/download/file.dart';
 import 'package:photos/module/download/thumbnail.dart';
-import "package:photos/module/metadata/exif.dart";
 import "package:photos/offline_fork.dart";
 import "package:photos/src/rust/api/image_processing_api.dart" as rust_image;
 import "package:photos/states/detail_page_state.dart";
 import "package:photos/ui/actions/file/file_actions.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
+import "package:photos/ui/viewer/file/full_image_preload.dart";
 import "package:photos/ui/viewer/file/image_zoom/image_zoom_viewer.dart";
 import 'package:photos/ui/viewer/file/thumbnail_widget.dart';
 import 'package:photos/utils/image_util.dart';
@@ -339,29 +339,17 @@ class _ZoomableImageState extends State<ZoomableImage> {
       return;
     }
 
-    // Android's HEIC decoder ignores EXIF orientation. Rotate through
-    // FlutterImageCompress when needed.
-    if (await _heicNeedsExifRotation(file)) {
-      await _loadInSupportedFormat(file, "HEIC requires EXIF rotation");
+    // Offline fork: the engine turns a HEIC upright on Android (seen on the
+    // S25, API 37), so the file needs no conversion. Upstream converted
+    // every HEIC with an EXIF rotation through FlutterImageCompress (about
+    // 770 ms). Only a mirrored HEIC keeps that path: not verified.
+    if (heicNeedsConversion(await heicExifOrientation(file))) {
+      await _loadInSupportedFormat(file, "HEIC has a mirrored orientation");
       return;
     }
+    if (!mounted) return;
 
     _loadWithPlatformDecoder(file);
-  }
-
-  Future<bool> _heicNeedsExifRotation(File file) async {
-    try {
-      final exif = await readExifAsync(file);
-      final orientation = exif['Image Orientation']?.values.firstAsInt() ?? 1;
-      return orientation > 1;
-    } catch (e, s) {
-      _logger.warning(
-        "Failed to read EXIF orientation for ${_photo.displayName}",
-        e,
-        s,
-      );
-      return false;
-    }
   }
 
   void _loadWithPlatformDecoder(File file) {

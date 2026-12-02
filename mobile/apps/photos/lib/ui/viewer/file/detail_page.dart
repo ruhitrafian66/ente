@@ -37,6 +37,7 @@ import "package:photos/ui/viewer/file/file_bottom_bar.dart";
 import "package:photos/ui/viewer/file/file_viewer_filmstrip_coordinator.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
 import 'package:photos/ui/viewer/file/file_widget.dart';
+import "package:photos/ui/viewer/file/full_image_preload.dart";
 import "package:photos/ui/viewer/file/gallery_file_viewer_filmstrip.dart";
 import "package:photos/ui/viewer/file/ocr/inline_text_detection.dart";
 import "package:photos/ui/viewer/file/panorama_viewer_screen.dart";
@@ -675,11 +676,11 @@ class _BodyState extends State<_Body> {
   void _preloadFiles(int index) {
     if (index > 0) {
       preloadThumbnail(_files![index - 1]);
-      preloadFile(_files![index - 1]);
+      preloadFullImage(_files![index - 1], context).ignore();
     }
     if (index < _files!.length - 1) {
       preloadThumbnail(_files![index + 1]);
-      preloadFile(_files![index + 1]);
+      preloadFullImage(_files![index + 1], context).ignore();
     }
   }
 
