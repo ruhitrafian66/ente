@@ -25,6 +25,7 @@ import "package:photos/ui/actions/file/file_actions.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
 import "package:photos/ui/viewer/file/full_image_preload.dart";
 import "package:photos/ui/viewer/file/image_zoom/image_zoom_viewer.dart";
+import "package:photos/ui/viewer/file/screen_size_file_image.dart";
 import 'package:photos/ui/viewer/file/thumbnail_widget.dart';
 import 'package:photos/utils/image_util.dart';
 import "package:photos/utils/ram_check_util.dart";
@@ -71,6 +72,10 @@ class _ZoomableImageState extends State<ZoomableImage> {
   bool _loadedLargeThumbnail = false;
   bool _loadingFinalImage = false;
   bool _loadedFinalImage = false;
+  // Offline fork: set while the screen-size picture shows and the file has
+  // more pixels.
+  File? _fullFile;
+  bool _loadingFullImage = false;
   bool _convertToSupportedFormat = false;
   bool _showingThumbnailFallback = false;
   // Start the memory slideshow timer when any image is ready, without waiting
@@ -136,6 +141,7 @@ class _ZoomableImageState extends State<ZoomableImage> {
     final isZooming = _imageZoomController.isZoomed;
     final state = InheritedDetailPageState.maybeOf(context);
     state?.isZoomedNotifier.value = isZooming;
+    if (isZooming) _upgradeToFull();
     state?.zoomTransformNotifier.value = isZooming
         ? ZoomTransform(scale: transform.scale, offset: transform.offset)
         : ZoomTransform.identity;
@@ -320,6 +326,57 @@ class _ZoomableImageState extends State<ZoomableImage> {
   }
 
   void _onFileLoaded(File file) {
+    // Offline fork: the Android decoder gives a screen-size picture first.
+    // The engine decodes the full file only when the user zooms.
+    if (Platform.isAndroid) {
+      unawaited(_loadScreenSizeFirst(file));
+      return;
+    }
+    _loadWithEngineDecoder(file);
+  }
+
+  Future<void> _loadScreenSizeFirst(File file) async {
+    final imageProvider = ScreenSizeFileImage(file);
+    final error = await _precacheImageError(imageProvider);
+    if (!mounted) return;
+    if (error != null) {
+      _logger.info("No screen-size picture for ${_photo.generatedID}: $error");
+      _loadWithEngineDecoder(file);
+      return;
+    }
+    if (_loadedFinalImage) return;
+    if (!ScreenSizeFileImage.isComplete(file)) {
+      _fullFile = file;
+    }
+    await _updateViewWithFinalImage(imageProvider, file);
+    if (_imageZoomController.isZoomed) _upgradeToFull();
+  }
+
+  /// Replaces the screen-size picture with the full image (on a zoom).
+  void _upgradeToFull() {
+    final file = _fullFile;
+    if (file == null || _loadingFullImage || !mounted) return;
+    _loadingFullImage = true;
+    final imageProvider = _engineImageProvider(file);
+    var failed = false;
+    precacheImage(
+      imageProvider,
+      context,
+      onError: (exception, _) {
+        failed = true;
+        _logger.warning("Full image failed for ${_photo.generatedID}");
+      },
+    ).then((_) {
+      if (!mounted || failed) return;
+      setState(() {
+        _imageProvider = imageProvider;
+        _fullFile = null;
+      });
+      _logger.info("Full image loaded after zoom");
+    });
+  }
+
+  void _loadWithEngineDecoder(File file) {
     // Android's HEIC decoder can produce a glitched image without throwing.
     if (_isAndroidHeic()) {
       unawaited(_loadAndroidHeic(file));
@@ -352,8 +409,7 @@ class _ZoomableImageState extends State<ZoomableImage> {
     _loadWithPlatformDecoder(file);
   }
 
-  void _loadWithPlatformDecoder(File file) {
-    ImageProvider imageProvider;
+  ImageProvider _engineImageProvider(File file) {
     if (isTooLargeImage) {
       _logger.info(
         "Handling very large image (${_photo.width}x${_photo.height}) by decreasing resolution to ${_maxImagePixels ~/ 1000000}MP to prevent crash",
@@ -363,15 +419,18 @@ class _ZoomableImageState extends State<ZoomableImage> {
       final targetHeight = sqrt(maxPixels / aspectRatio);
       final targetWidth = aspectRatio * targetHeight;
 
-      imageProvider = Image.file(
+      return Image.file(
         file,
         gaplessPlayback: true,
         cacheWidth: targetWidth.round(),
         cacheHeight: targetHeight.round(),
       ).image;
-    } else {
-      imageProvider = Image.file(file, gaplessPlayback: true).image;
     }
+    return Image.file(file, gaplessPlayback: true).image;
+  }
+
+  void _loadWithPlatformDecoder(File file) {
+    final imageProvider = _engineImageProvider(file);
 
     if (mounted) {
       precacheImage(

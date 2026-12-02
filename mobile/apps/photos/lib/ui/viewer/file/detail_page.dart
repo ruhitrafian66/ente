@@ -184,6 +184,7 @@ class _Body extends StatefulWidget {
 class _BodyState extends State<_Body> {
   final _logger = Logger("DetailPageState");
   String? _lastLoggedFileTag;
+  Timer? _neighbourPreloadTimer;
   bool _shouldDisableScroll = false;
   List<EnteFile>? _files;
   late PageController _pageController;
@@ -274,6 +275,7 @@ class _BodyState extends State<_Body> {
   @override
   void dispose() {
     _guestViewEventSubscription.cancel();
+    _neighbourPreloadTimer?.cancel();
     _filmstripCoordinator.dispose();
     _pageController.dispose();
     _selectedIndexNotifier.dispose();
@@ -676,12 +678,24 @@ class _BodyState extends State<_Body> {
   void _preloadFiles(int index) {
     if (index > 0) {
       preloadThumbnail(_files![index - 1]);
-      preloadFullImage(_files![index - 1], context).ignore();
     }
     if (index < _files!.length - 1) {
       preloadThumbnail(_files![index + 1]);
-      preloadFullImage(_files![index + 1], context).ignore();
     }
+    // Offline fork: the pictures of the neighbours are decoded after the
+    // page is at rest, so the decode does not disturb the open transition
+    // or a swipe.
+    _neighbourPreloadTimer?.cancel();
+    _neighbourPreloadTimer = Timer(const Duration(milliseconds: 250), () {
+      final files = _files;
+      if (!mounted || files == null) return;
+      final selected = _selectedIndexNotifier.value;
+      for (final i in [selected + 1, selected - 1]) {
+        if (i >= 0 && i < files.length) {
+          preloadFullImage(files[i], context).ignore();
+        }
+      }
+    });
   }
 
   void _runSelectedFileSideEffects(EnteFile file) {
