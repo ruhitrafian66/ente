@@ -26,7 +26,6 @@ import "package:photos/ui/actions/file/file_actions.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
 import "package:photos/ui/viewer/file/image_zoom/image_zoom_viewer.dart";
 import 'package:photos/ui/viewer/file/thumbnail_widget.dart';
-import "package:photos/ui/viewer/file/upright_file_image.dart";
 import 'package:photos/utils/image_util.dart';
 import "package:photos/utils/ram_check_util.dart";
 
@@ -340,22 +339,9 @@ class _ZoomableImageState extends State<ZoomableImage> {
       return;
     }
 
-    // Android's HEIC decoder ignores EXIF orientation.
-    // Offline fork: turn the decoded picture (fast). The conversion through
-    // FlutterImageCompress stays as the fallback.
-    final orientation = await _heicExifOrientation(file);
-    if (orientation > 1) {
-      if (!mounted) return;
-      final imageProvider = UprightFileImage(file, orientation);
-      final displayError = await _precacheImageError(imageProvider);
-      if (!mounted) return;
-      if (displayError == null) {
-        if (!_loadedFinalImage) {
-          await _updateViewWithFinalImage(imageProvider, file);
-        }
-        return;
-      }
-      _logger.warning("Could not turn ${_photo.displayName}: $displayError");
+    // Android's HEIC decoder ignores EXIF orientation. Rotate through
+    // FlutterImageCompress when needed.
+    if (await _heicNeedsExifRotation(file)) {
       await _loadInSupportedFormat(file, "HEIC requires EXIF rotation");
       return;
     }
@@ -363,17 +349,18 @@ class _ZoomableImageState extends State<ZoomableImage> {
     _loadWithPlatformDecoder(file);
   }
 
-  Future<int> _heicExifOrientation(File file) async {
+  Future<bool> _heicNeedsExifRotation(File file) async {
     try {
       final exif = await readExifAsync(file);
-      return exif['Image Orientation']?.values.firstAsInt() ?? 1;
+      final orientation = exif['Image Orientation']?.values.firstAsInt() ?? 1;
+      return orientation > 1;
     } catch (e, s) {
       _logger.warning(
         "Failed to read EXIF orientation for ${_photo.displayName}",
         e,
         s,
       );
-      return 1;
+      return false;
     }
   }
 
