@@ -19,6 +19,7 @@ import 'package:photos/module/download/file.dart';
 import 'package:photos/module/download/thumbnail.dart';
 import 'package:photos/service_locator.dart';
 import 'package:photos/ui/viewer/file/file_icons_widget.dart';
+import 'package:photos/ui/viewer/file/native_thumbnail.dart';
 import 'package:photos/ui/viewer/gallery/component/group/type.dart';
 import 'package:photos/ui/viewer/gallery/state/gallery_context_state.dart';
 
@@ -80,6 +81,8 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
   int? optimizedImageHeight;
   int? optimizedImageWidth;
   String? _localThumbnailQueueTaskId;
+  // Offline fork: the request for the picture from Android.
+  NativeThumbnailRequest? _nativeRequest;
   static const _maxLocalThumbnailRetries = 8;
 
   int get _localCacheThumbnailSize {
@@ -97,6 +100,7 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
 
   @override
   void dispose() {
+    _nativeRequest?.cancel();
     super.dispose();
     Future.delayed(const Duration(milliseconds: 10), () {
       if (!mounted && _localThumbnailQueueTaskId != null) {
@@ -257,6 +261,9 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
         !_errorLoadingLocalThumbnail &&
         !_isLoadingLocalThumbnail) {
       _isLoadingLocalThumbnail = true;
+      if (_loadNativeThumbnail()) {
+        return;
+      }
       final cachedSmallThumbnail = ThumbnailInMemoryLruCache.get(
         widget.file,
         _localCacheThumbnailSize,
@@ -296,6 +303,40 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
         _getThumbnailFromDisk();
       }
     }
+  }
+
+  /// Offline fork: the picture from Android (`NativeThumbnailer.kt`). False
+  /// when this file has none; the photo plugin then loads the thumbnail.
+  ///
+  /// A picture that is decoded in memory shows in this frame. For the others
+  /// the queue starts the load at once, so there is no wait time here: a tile
+  /// that leaves the screen cancels its request.
+  bool _loadNativeThumbnail() {
+    final native = NativeThumbnailImage.of(widget.file, widget.thumbnailSize);
+    if (native == null) {
+      return false;
+    }
+    if (native.isReady) {
+      _imageProvider = native;
+      _hasLoadedThumbnail = true;
+      return true;
+    }
+    // The other size, when it is in memory, shows until this one is ready.
+    _imageProvider ??= NativeThumbnailImage.readyFor(widget.file);
+    _nativeRequest = NativeThumbnailQueue.request(native, (ok) {
+      _nativeRequest = null;
+      if (!mounted) return;
+      setState(() {
+        if (ok) {
+          _imageProvider = native;
+          _hasLoadedThumbnail = true;
+        } else {
+          // The next build goes to the photo plugin.
+          _isLoadingLocalThumbnail = false;
+        }
+      });
+    });
+    return true;
   }
 
   Future _getThumbnailFromDisk() async {
@@ -447,6 +488,8 @@ class _ThumbnailWidgetState extends State<ThumbnailWidget> {
   }
 
   void _reset() {
+    _nativeRequest?.cancel();
+    _nativeRequest = null;
     _hasLoadedThumbnail = false;
     _isLoadingLocalThumbnail = false;
     _errorLoadingLocalThumbnail = false;

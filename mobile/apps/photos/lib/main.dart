@@ -50,9 +50,11 @@ import "package:photos/services/sync/sync_service.dart";
 import "package:photos/src/rust/api/log.dart" as photos_rust_log;
 import "package:photos/src/rust/frb_generated.dart";
 import 'package:photos/ui/viewer/file/full_image_preload.dart';
+import 'package:photos/ui/viewer/file/native_thumbnail.dart';
 import 'package:photos/ui/wallpaper/wallpaper_page.dart';
 import "package:photos/utils/bg_task_utils.dart";
 import "package:photos/utils/device_info.dart";
+import 'package:photos/utils/frame_stats_log.dart';
 import "package:photos/utils/intent_util.dart";
 import "package:photos/utils/photos_crypto_api_adapter.dart";
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,6 +90,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Offline fork: room for the full images that the viewer decodes ahead.
   PaintingBinding.instance.imageCache.maximumSizeBytes = kFullImageCacheBytes;
+  startFrameStatsLog();
   ente_ui.AppThemeConfig.initialize(ente_ui.EnteApp.photos);
   await initIsIPad();
   if (isIPad) {
@@ -175,6 +178,16 @@ Future<void> _runInForeground(
     Future.delayed(
       const Duration(seconds: 4),
       () => unawaited(_scheduleFGSync('appStart in FG')),
+    );
+    // Offline fork: make the missing grid thumbnails in the background, as
+    // Samsung Gallery does, so the grid finds each one in the disk cache.
+    Future.delayed(
+      const Duration(seconds: 8),
+      () => unawaited(
+        SearchService.instance.getAllFilesForSearch().then(
+          NativeThumbnailImage.warm,
+        ),
+      ),
     );
   });
 }

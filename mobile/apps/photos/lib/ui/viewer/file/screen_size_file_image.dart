@@ -6,6 +6,29 @@ import "package:flutter/painting.dart";
 import "package:flutter/services.dart";
 import "package:logging/logging.dart";
 
+/// Offline fork: builds an image from the reply of a native decoder: a map
+/// with `width`, `height`, `rowBytes` and `bytes` (raw RGBA pixels).
+Future<ui.Image> rawRgbaImage(Map<String, Object?> reply) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(
+    reply["bytes"]! as Uint8List,
+  );
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: reply["width"]! as int,
+    height: reply["height"]! as int,
+    rowBytes: reply["rowBytes"]! as int,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec();
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+    descriptor.dispose();
+    buffer.dispose();
+  }
+}
+
 /// Offline fork: an image file decoded by the Android decoder to about the
 /// size of the screen (`ScreenImageDecoder.kt`). The viewer shows it first;
 /// the full file is decoded only when the user zooms.
@@ -50,28 +73,10 @@ class ScreenSizeFileImage extends ImageProvider<ScreenSizeFileImage> {
     if (reply == null) {
       throw StateError("Animated image: the engine must decode it");
     }
-    final width = reply["width"]! as int;
-    final height = reply["height"]! as int;
     final sample = reply["sample"]! as int;
-    final buffer = await ui.ImmutableBuffer.fromUint8List(
-      reply["bytes"]! as Uint8List,
-    );
-    final descriptor = ui.ImageDescriptor.raw(
-      buffer,
-      width: width,
-      height: height,
-      rowBytes: reply["rowBytes"]! as int,
-      pixelFormat: ui.PixelFormat.rgba8888,
-    );
-    final codec = await descriptor.instantiateCodec();
-    final ui.Image image;
-    try {
-      image = (await codec.getNextFrame()).image;
-    } finally {
-      codec.dispose();
-      descriptor.dispose();
-      buffer.dispose();
-    }
+    final image = await rawRgbaImage(reply);
+    final width = image.width;
+    final height = image.height;
     if (sample == 1) {
       if (_completePaths.length > 500) _completePaths.clear();
       _completePaths.add(file.path);

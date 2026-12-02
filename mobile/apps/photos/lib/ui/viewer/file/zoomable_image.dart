@@ -25,6 +25,7 @@ import "package:photos/ui/actions/file/file_actions.dart";
 import "package:photos/ui/viewer/file/file_viewer_image_page_readiness.dart";
 import "package:photos/ui/viewer/file/full_image_preload.dart";
 import "package:photos/ui/viewer/file/image_zoom/image_zoom_viewer.dart";
+import "package:photos/ui/viewer/file/native_thumbnail.dart";
 import "package:photos/ui/viewer/file/screen_size_file_image.dart";
 import 'package:photos/ui/viewer/file/thumbnail_widget.dart';
 import 'package:photos/utils/image_util.dart';
@@ -113,10 +114,18 @@ class _ZoomableImageState extends State<ZoomableImage> {
     _logger.info('initState for ${_photo.generatedID} with tag ${_photo.tag}');
     // Render a cached thumbnail on first paint so prefetched files never
     // flash the spinner while the async load resolves.
-    final cachedThumbnail =
-        ThumbnailInMemoryLruCache.get(_photo, thumbnailLargeSize) ??
-        ThumbnailInMemoryLruCache.get(_photo, thumbnailSmallSize);
-    if (cachedThumbnail != null) {
+    // Offline fork: the grid tile has its picture from Android in the image
+    // cache; the page starts with it.
+    final nativeThumbnail = NativeThumbnailImage.readyFor(_photo);
+    final cachedThumbnail = nativeThumbnail != null
+        ? null
+        : ThumbnailInMemoryLruCache.get(_photo, thumbnailLargeSize) ??
+              ThumbnailInMemoryLruCache.get(_photo, thumbnailSmallSize);
+    if (nativeThumbnail != null) {
+      _imageProvider = nativeThumbnail;
+      _loadedSmallThumbnail = true;
+      _notifyReadyOnce();
+    } else if (cachedThumbnail != null) {
       _imageProvider = Image.memory(cachedThumbnail).image;
       _loadedSmallThumbnail = true;
       _notifyReadyOnce();
@@ -267,9 +276,13 @@ class _ZoomableImageState extends State<ZoomableImage> {
       }
     }
 
+    // Offline fork: on Android the screen-size picture comes in about 0.15 s,
+    // so a page that shows a thumbnail does not ask the photo plugin for the
+    // 512 px stage.
     if (!_loadingLargeThumbnail &&
         !_loadedLargeThumbnail &&
-        !_loadedFinalImage) {
+        !_loadedFinalImage &&
+        !(Platform.isAndroid && _loadedSmallThumbnail)) {
       _loadingLargeThumbnail = true;
       getThumbnailFromLocal(
         _photo,
