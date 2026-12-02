@@ -78,8 +78,8 @@ class ScreenSizeFileImage extends ImageProvider<ScreenSizeFileImage> {
     }
     _logger.info(
       "Screen-size decode ${reply["mimeType"]} ${width}x$height sample "
-      "$sample: native ${reply["decodeMs"]}ms, total "
-      "${watch.elapsedMilliseconds}ms",
+      "$sample by ${reply["decoder"]}: native ${reply["decodeMs"]}ms, total "
+      "${watch.elapsedMilliseconds}ms. ${reply["note"]}",
     );
     return ImageInfo(image: image);
   }
